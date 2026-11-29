@@ -25,8 +25,9 @@ import {
   type SavedLoadout,
 } from '@/lib/potions-service';
 import { sharedXpEffect, getSlotState, loadoutCost, RECOMMENDED_PRESET_ID, type CombatPotion, type XpPotion } from '@/lib/potion-rules';
-import { buildTemplateVars, renderTemplate, todayLaunchUnix, utcDateString } from '@/lib/assault-template';
-import { postToChannelReturnId, editOriginalInteractionResponse } from '@/lib/discord-api';
+import { todayLaunchUnix, utcDateString } from '@/lib/assault-template';
+import { renderStepMessage } from '@/lib/assault-ping-targets';
+import { postToChannelRich, editOriginalInteractionResponse } from '@/lib/discord-api';
 import { handleAssaultStatsCommand } from '@/lib/assault-stats-discord';
 import { createAdminClient } from '@/lib/supabase-server';
 import { getZonePlan, getZonePlanById, listZones, shrineInfoFor, applyZoneSelection } from '@/lib/assault-plan';
@@ -526,12 +527,9 @@ async function firePingNow(interaction: Interaction, guildId: string, stepKey: s
     }
     const guildName = await getGuildName(guildId);
     const launchUnix = launchUnixForStep(config, step.offset_minutes);
-    const vars = buildTemplateVars(config, guildName, launchUnix);
-    const rolePrefix = step.mention_roles.length
-      ? step.mention_roles.map(r => `<@&${r}>`).join(' ') + ' '
-      : '';
-    const content = rolePrefix + renderTemplate(step.message_template, vars);
-    const res = await postToChannelReturnId(config.announcement_channel_id, content);
+    // Same targeting as the scheduler: later pings only reach in + maybe players.
+    const msg = await renderStepMessage(config, step, guildName, launchUnix);
+    const res = await postToChannelRich(config.announcement_channel_id, { content: msg.content, allowed_mentions: msg.allowed_mentions });
     if (!res.ok) {
       await editOriginalInteractionResponse(interaction.application_id, interaction.token, {
         content: `Post failed: ${res.error}`,
@@ -544,7 +542,7 @@ async function firePingNow(interaction: Interaction, guildId: string, stepKey: s
       await markSent(guildId, step.id, launchDate, res.messageId);
     }
     await editOriginalInteractionResponse(interaction.application_id, interaction.token, {
-      content: `✅ Fired \`${stepKey}\` for \`${guildId}\`.`,
+      content: `✅ Fired \`${stepKey}\` for \`${guildId}\`.${msg.targeted ? ` Pinged ${msg.targeted.length} in/maybe player${msg.targeted.length === 1 ? '' : 's'} instead of the role.` : ''}`,
     });
   } catch (err) {
     await editOriginalInteractionResponse(interaction.application_id, interaction.token, {

@@ -194,7 +194,7 @@ export async function assaultRecapDefs(supabase: SupabaseClient): Promise<LiveDe
   }));
 }
 
-/** Assault roster board per assault guild: next wave RSVP, team goals, setup needed. Edited in place. */
+/** Assault roster board per assault guild: compact next-wave RSVP. Edited in place, reposted with the day-ahead notice. */
 export async function assaultRosterDefs(supabase: SupabaseClient): Promise<LiveDef[]> {
   const [{ data: guilds }, { data: cfgs }] = await Promise.all([
     supabase.from('guilds').select('id, name').eq('is_assault', true).order('name'),
@@ -204,7 +204,7 @@ export async function assaultRosterDefs(supabase: SupabaseClient): Promise<LiveD
   return (guilds ?? []).map((g: { id: string; name: string }) => ({
     key: rosterKey(g.id),
     label: `Assault roster · ${g.name}`,
-    description: "Next wave RSVP (with I'm in / Maybe / Out buttons), team goal progress, who still needs setup, top hunters. Edited in place daily and after every RSVP.",
+    description: "Next wave RSVP only (I'm in / Maybe / Out buttons, who's maybe / not answered). Edited after every answer; reposted fresh (and re-pinned) under the day-ahead notice, together with the wave overview (assaulters + next best move + potion nudge).",
     channel: channel.get(g.id) ?? null,
     mode: 'edit' as const,
     pin: true,

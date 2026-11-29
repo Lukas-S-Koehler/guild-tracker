@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { postToChannelReturnId, postToChannelRich } from '@/lib/discord-api';
+import { postToChannelRich } from '@/lib/discord-api';
 import { rsvpComponents } from '@/lib/assault-rsvp';
+import { isDayAheadStep, renderStepMessage } from '@/lib/assault-ping-targets';
+import { hasRosterBoard, postDayAheadRoster } from '@/lib/roster-discord';
 import {
   listAssaultConfigs,
   listSteps,
@@ -13,7 +15,7 @@ import {
   isAssaultDay,
 } from '@/lib/assault-service';
 import { listTrackedGuilds, syncRunForLaunch } from '@/lib/assault-conquest-service';
-import { buildTemplateVars, renderTemplate, todayLaunchUnix, utcDateString } from '@/lib/assault-template';
+import { todayLaunchUnix, utcDateString } from '@/lib/assault-template';
 import { runFetchWatchdog } from '@/lib/fetch-runs';
 import { createAdminClient } from '@/lib/supabase-server';
 
@@ -39,6 +41,7 @@ export async function POST(req: NextRequest) {
   // the launch (e.g. -1440 = 24h notice). Check launches from yesterday..+2 days.
   const DAY_SPAN = [-3, -2, -1, 0, 1, 2];
 
+  const supabase = createAdminClient();
   const configs = await listAssaultConfigs();
   const trackedByGuild = new Map((await listTrackedGuilds()).map(t => [t.guild_id, t]));
   for (const config of configs) {
@@ -69,8 +72,6 @@ export async function POST(req: NextRequest) {
       });
       if (dueSteps.length === 0) continue;
 
-      const vars = buildTemplateVars(config, guildName, launchUnix);
-
       for (const step of dueSteps) {
         try {
           if (await isAlreadySent(config.guild_id, step.id, launchDate)) {
@@ -95,10 +96,6 @@ export async function POST(req: NextRequest) {
             }
             continue;
           }
-          const rolePrefix = step.mention_roles.length
-            ? step.mention_roles.map(r => `<@&${r}>`).join(' ') + ' '
-            : '';
-          const content = rolePrefix + renderTemplate(step.message_template, vars);
           // Claim first (unique constraint) so overlapping runs can't double-post.
           try {
             await markSent(config.guild_id, step.id, launchDate);
@@ -106,14 +103,25 @@ export async function POST(req: NextRequest) {
             results.push({ guild_id: config.guild_id, step_key: step.step_key, launch_date: launchDate, ok: true, skipped: 'claimed by another run' });
             continue;
           }
-          // Only day-ahead notices (24h+) carry RSVP buttons; the hours-before pings are prep calls, RSVP is closed by then.
-          const res = step.offset_minutes <= -1440
-            ? await postToChannelRich(config.announcement_channel_id, { content, components: rsvpComponents(config.guild_id, launchUnix) })
-            : await postToChannelReturnId(config.announcement_channel_id, content);
+          // Day-ahead notices ping the member role; later pings only the in + maybe players (assault-ping-targets).
+          const msg = await renderStepMessage(config, step, guildName, launchUnix, supabase);
+          const dayAhead = isDayAheadStep(step);
+          // Day-ahead notices carry the RSVP buttons, unless the pinned board is reposted right under them.
+          const withButtons = dayAhead && !(await hasRosterBoard(supabase, config.guild_id));
+          const res = await postToChannelRich(config.announcement_channel_id, {
+            content: msg.content,
+            allowed_mentions: msg.allowed_mentions,
+            ...(withButtons ? { components: rsvpComponents(config.guild_id, launchUnix) } : {}),
+          });
           if (!res.ok) {
             await releaseSent(config.guild_id, step.id, launchDate); // allow retry next tick
             results.push({ guild_id: config.guild_id, step_key: step.step_key, launch_date: launchDate, ok: false, error: res.error });
             continue;
+          }
+          if (dayAhead) {
+            // Who's assaulting + next moves + potion nudge, then the pinned board fresh below it.
+            const extra = await postDayAheadRoster(supabase, config.guild_id, config.announcement_channel_id).catch((e) => ({ ok: false, errors: [String(e)] }));
+            if (!extra.ok) console.warn('[assault-scheduler] day-ahead roster', config.guild_id, extra.errors);
           }
           await setSentMessageId(config.guild_id, step.id, launchDate, res.messageId);
           results.push({ guild_id: config.guild_id, step_key: step.step_key, launch_date: launchDate, ok: true });
@@ -127,7 +135,7 @@ export async function POST(req: NextRequest) {
   // Activity fetch watchdog piggybacks on this tick: pg_cron keeps firing even when GitHub's cron is late.
   let watchdog: string[] = [];
   try {
-    watchdog = (await runFetchWatchdog(createAdminClient(), now)).alerts;
+    watchdog = (await runFetchWatchdog(supabase, now)).alerts;
   } catch (e) {
     console.warn('[assault-scheduler] fetch watchdog failed', e);
   }

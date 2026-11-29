@@ -2,8 +2,9 @@
  * RSVP buttons on pre-launch assault notices (docs/assault-roster.md §7).
  * custom_id: rsvp:<guildId>:<waveUnix>:<in|maybe|out>
  * The clicker's characters in that guild are found via members.discord_id and the site
- * account link (user_discord_links → claimed account bundle). Every default answers: a
- * not-assaulting character saying "in" is counted for that wave only.
+ * account link (user_discord_links → claimed account bundle). Only auto / opt-in characters
+ * answer (user rule 2026-11-29): not-assaulting alts stay out. A one-off wave for one of those
+ * goes through the web roster, or switch its default with /roster-default.
  */
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase-server';
@@ -51,15 +52,23 @@ export async function handleRsvpComponent(interaction: {
     .from('assault_roster')
     .select('member_id, ign, participation')
     .in('member_id', Array.from(ids));
-  const eligible = roster ?? [];
-  if (!eligible.length) return ephemeral("Your characters here aren't on the assault roster yet. It syncs daily; ask staff to refresh it.");
+  const all = roster ?? [];
+  if (!all.length) return ephemeral("Your characters here aren't on the assault roster yet. It syncs daily; ask staff to refresh it.");
+  const eligible = all.filter((r) => r.participation !== 'none');
+  const skipped = all.filter((r) => r.participation === 'none').map((r) => r.ign as string);
+  if (!eligible.length) {
+    return ephemeral(
+      `💤 ${skipped.join(', ')} ${skipped.length > 1 ? 'are' : 'is'} set to not assaulting, so nothing changed. Want to join? \`/roster-default default:Auto\` (or Opt-in) for the character, then answer again.`
+    );
+  }
 
-  await setRsvp({ guildId, waveUnix, memberIds: eligible.map((r) => r.member_id as string), status: status as RsvpStatus, source: 'discord', discordId }, supabase);
+  // "Can't make it" also clears a one-off answer a not-assaulting alt may still have for this wave.
+  const targets = status === 'out' ? all : eligible;
+  await setRsvp({ guildId, waveUnix, memberIds: targets.map((r) => r.member_id as string), status: status as RsvpStatus, source: 'discord', discordId }, supabase);
   refreshRosterBoardSoon(guildId);
   const names = eligible.map((r) => r.ign).join(', ');
-  const oneOff = status !== 'out' ? eligible.filter((r) => r.participation === 'none').map((r) => r.ign) : [];
   return ephemeral(
     `${status === 'in' ? '✅' : status === 'maybe' ? '🤔' : '❌'} **${LABEL[status as RsvpStatus]}** for the wave <t:${waveUnix}:R> · ${names}. Change it any time with the buttons or on the assault roster.` +
-      (oneOff.length ? `\n-# ${oneOff.join(', ')} ${oneOff.length > 1 ? 'are' : 'is'} set to not assaulting by default, so this counts for this wave only. Change the default on the roster.` : '')
+      (skipped.length ? `\n-# Left out (not assaulting): ${skipped.join(', ')}. Change that with \`/roster-default\`.` : '')
   );
 }

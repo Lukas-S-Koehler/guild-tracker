@@ -119,6 +119,14 @@ User decisions:
 - **Discord default:** `/roster-default default:<auto|opt_in|none> [ign]` (no IGN = all your roster characters; autocomplete = your own) and Auto / Opt-in / Not assaulting buttons on your own `/roster ign:` card (`rdef:<member>:<value>`, owner only). Single waves stay on the RSVP buttons. New hub command: run `?action=register-hub` once after deploy.
 - Roster row extras: `E<n>` evolution pill on the battle pet, a broken-link icon when no Discord is known (members.discord_id or the owner's linked Discord).
 
+## 7d. Board, pings and wave overview (2026-11-29)
+
+User decisions:
+- **RSVP buttons only answer for auto / opt-in characters.** Not-assaulting alts stay out (they keep a one-off option on the web roster, or switch default with `/roster-default`). "Can't make it" also clears a stale one-off answer on those alts.
+- **Prep pings reach only in + maybe players.** Day-ahead notices (offset ≤ −24h) keep the member role so opt-in members see the notice; every later step (warn, prep, launch, refresh, final call) swaps `{{member_role}}` / the member role in `mention_roles` for user mentions of characters in or maybe for that wave (auto without an answer = in). Discord user = `members.discord_id`, else the claimed account's linked Discord (alts included). Guilds without a member role keep pinging nobody. Same logic for `/assault ping-now` (`src/lib/assault-ping-targets.ts`).
+- **Pinned board is compact:** next wave time + zone, in/maybe/out/no-answer counts, maybe and no-answer names, one-off joins, RSVP buttons, command hints. Team goals/setup/top hunters stay on `/roster guild:`. Board is edited on every answer and **reposted + re-pinned** under the day-ahead notice so it is not buried; then the notice itself skips its own buttons.
+- **Wave overview** (posted with the day-ahead notice, `buildWaveOverview`): every in/maybe assaulter with 🟢/🟠/🔴 readiness and their single next best move (potions skipped there, class tip skipped while below the minimum), opt-in no-answer list, then a ping to players without their own potion loadout to run `/assault potions`.
+
 ## 8. Build order
 
 1. Static data: `hunting_bows` seed, pet MS/stamina, hunting formulas plus a test against all 45 Citadel rows.

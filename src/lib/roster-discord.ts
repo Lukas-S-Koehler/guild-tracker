@@ -1,7 +1,11 @@
 /**
- * Assault Roster on Discord (docs/assault-roster.md §7):
- *  - live board per assault guild (key assault-roster:<guildId>, edited in place): next wave RSVP,
- *    team goals, who still needs setup, RSVP buttons
+ * Assault Roster on Discord (docs/assault-roster.md §7, §7d):
+ *  - live board per assault guild (key assault-roster:<guildId>, pinned): compact next-wave RSVP +
+ *    buttons only. Edited in place on every answer, reposted fresh with the day-ahead notice so it
+ *    sits at the bottom of the channel instead of getting buried.
+ *  - wave overview (posted with the day-ahead notice): every assaulter for that wave with their
+ *    readiness and next best move; players without their own potion loadout are pinged to run
+ *    /assault potions.
  *  - /roster [ign] [guild]: guild summary, or one member's setup card
  */
 import { NextResponse } from 'next/server';
@@ -14,7 +18,8 @@ import { GUIDE_SITE_URL } from '@/lib/game-guide';
 import { buildRoster, type Roster, type RosterRow } from '@/lib/assault-roster';
 import { TIERS, TRACKS, belowMinimum, evaluateGoals, meetsMinimum, mergeGoals, prerequisites, reminders, type GoalSet } from '@/lib/roster-goals';
 import { fmtGold } from '@/lib/roster-moves';
-import { rsvpComponents } from '@/lib/assault-rsvp';
+import { discordIdsFor, rsvpComponents } from '@/lib/assault-rsvp';
+import { postToChannelRich } from '@/lib/discord-api';
 import { defaultButtons, discordRosterCharacters } from '@/lib/roster-default-discord';
 
 export const ROSTER_PREFIX = 'assault-roster:';
@@ -114,16 +119,154 @@ function summaryEmbed(roster: Roster, goals: GoalSet) {
   };
 }
 
+/** Pinned board: next wave answers only (goals and setup live in the wave overview and /roster). */
+function boardEmbed(roster: Roster) {
+  const wave = roster.nextWave;
+  if (!wave) {
+    return {
+      title: `🛡️ ${roster.guild.name} · next assault`,
+      description: 'No wave scheduled right now. Answers open with the next one.\n-# Your setup: `/roster` · your default: `/roster-default`',
+      color: 0x64748b,
+    };
+  }
+  const counted = roster.rows.filter((r) => r.rsvp.effective !== 'none');
+  const by = (e: string) => counted.filter((r) => r.rsvp.effective === e);
+  const c = wave.counts;
+  const oneOff = roster.rows.filter((r) => r.participation === 'none' && (r.rsvp.answer === 'in' || r.rsvp.answer === 'maybe'));
+  const lines = [
+    `⏰ <t:${wave.unix}:F> · <t:${wave.unix}:R>`,
+    `📍 ${roster.zone.name ?? 'zone not set'}`,
+    '',
+    `✅ **${c.in}** in · 🤔 **${c.maybe}** maybe · ❌ ${c.out} out · ⏳ ${c.no_reply} no answer`,
+    by('maybe').length ? `🤔 ${names(by('maybe'), 25)}` : null,
+    by('no_reply').length ? `⏳ ${names(by('no_reply'), 25)}` : null,
+    oneOff.length ? `➕ This wave only: ${names(oneOff, 25)}` : null,
+    '',
+    '-# Auto = in unless you answer. Pings before launch only reach **in** and **maybe**.',
+    '-# Your setup: `/roster` · your default: `/roster-default` · potions: `/assault potions`',
+  ].filter((l) => l !== null);
+  return {
+    title: `🛡️ ${roster.guild.name} · next assault`,
+    url: `${SITE}/assault/roster`,
+    description: lines.join('\n').slice(0, 4000),
+    color: 0x5b8def,
+    footer: { text: 'Updates live with every answer' },
+    timestamp: new Date().toISOString(),
+  };
+}
+
 /** Live board payload for one guild. */
 export async function buildRosterBoard(supabase: SupabaseClient, guildId: string): Promise<LivePayload[]> {
   const roster = await buildRoster(guildId, supabase);
   if (!roster) return [];
-  const goals = await goalsFor(supabase, guildId);
   return [{
-    embeds: [summaryEmbed(roster, goals)],
-    components: [link('Open the roster', '/assault/roster'), ...(roster.nextWave ? rsvpComponents(guildId, roster.nextWave.unix) : [])],
+    embeds: [boardEmbed(roster)],
+    components: [...(roster.nextWave ? rsvpComponents(guildId, roster.nextWave.unix) : []), link('Open the roster', '/assault/roster')],
     allowed_mentions: { parse: [] },
   } as LivePayload];
+}
+
+const RSVP_EMOJI: Record<string, string> = { in: '✅', maybe: '🤔' };
+
+/** One overview line: answer, name, CL, readiness, the single next best move. */
+function overviewLine(r: RosterRow, goals: GoalSet) {
+  const results = evaluateGoals(r, goals);
+  const setup = prerequisites(r).filter((p) => !p.ok);
+  const ready = setup.length ? '🔴' : meetsMinimum(r, results) ? '🟢' : '🟠';
+  const minimum = !setup.length && meetsMinimum(r, results);
+  // Potions get their own nudge below; below the minimum, the class tip waits behind the goal that's short.
+  const move =
+    r.moves.find((m) => (r.battle.loadoutSource === 'own' || m.track !== 'potions') && (minimum || m.track !== 'class')) ??
+    r.moves.find((m) => r.battle.loadoutSource === 'own' || m.track !== 'potions');
+  const next = !move
+    ? '✨ nothing left to improve'
+    : move.kind === 'setup'
+      ? `⚙️ ${move.detail ?? move.title}`
+      : `${move.title}${move.cost != null ? ` · ${fmtGold(move.cost)}g${move.costNote ? ` ${move.costNote}` : ''}` : ''}${move.toTier ? ` → ${TIER_EMOJI[move.toTier]}` : ''}`;
+  return `${RSVP_EMOJI[r.rsvp.effective] ?? ''} ${ready} **${r.ign}** CL ${r.combat_level ?? '?'} — ${next}`;
+}
+
+/**
+ * Wave overview, posted with the day-ahead notice: everyone in or maybe, their readiness
+ * (🟢 meets the minimum · 🟠 below it · 🔴 setup missing) and their top next move, plus a ping
+ * for players who still have no own potion loadout.
+ */
+export async function buildWaveOverview(supabase: SupabaseClient, guildId: string): Promise<LivePayload[]> {
+  const roster = await buildRoster(guildId, supabase);
+  if (!roster?.nextWave) return [];
+  const goals = await goalsFor(supabase, guildId);
+  const going = roster.rows
+    .filter((r) => r.rsvp.effective === 'in' || r.rsvp.effective === 'maybe')
+    .sort((a, b) => (a.rsvp.effective === b.rsvp.effective ? 0 : a.rsvp.effective === 'in' ? -1 : 1) || (b.combat_level ?? 0) - (a.combat_level ?? 0));
+  if (!going.length) return [];
+  const waiting = roster.rows.filter((r) => r.rsvp.effective === 'no_reply');
+
+  const lines = going.map((r) => overviewLine(r, goals));
+  const ready = going.filter((r) => !prerequisites(r).some((p) => !p.ok) && meetsMinimum(r, evaluateGoals(r, goals))).length;
+  const header = [
+    `⏰ <t:${roster.nextWave.unix}:F> · 📍 ${roster.zone.name ?? 'zone not set'}`,
+    `**${going.length}** going · 🟢 ${ready} meet the minimum`,
+    '-# 🟢 meets the minimum · 🟠 below it on a goal · 🔴 setup missing · after the name: your next best move (→ tier it reaches)',
+    '',
+  ];
+
+  // Embeds: 4096 per description, 6000 per message → one embed per message, split by lines.
+  const chunks: string[][] = [];
+  let cur: string[] = [...header];
+  for (const l of lines) {
+    if ([...cur, l].join('\n').length > 3800) { chunks.push(cur); cur = []; }
+    cur.push(l);
+  }
+  if (waiting.length) cur.push('', `⏳ Opt-in, no answer yet: ${names(waiting, 30)}`);
+  chunks.push(cur);
+
+  const payloads: LivePayload[] = chunks.map((c, i) => ({
+    embeds: [{
+      title: i === 0 ? `⚔️ ${roster.guild.name} · who's assaulting` : `⚔️ ${roster.guild.name} · who's assaulting (cont.)`,
+      url: `${SITE}/assault/roster`,
+      description: c.join('\n'),
+      color: 0xf59e0b,
+    }],
+    allowed_mentions: { parse: [] },
+  }));
+
+  // Potion nudge: ping the players (not the alts) who still run on a fallback preset.
+  const noPotions = going.filter((r) => r.battle.loadoutSource !== 'own');
+  if (noPotions.length) {
+    const discordOf = await discordIdsFor(noPotions.map((r) => r.member_id), supabase);
+    const users = Array.from(new Set(noPotions.map((r) => discordOf.get(r.member_id)).filter(Boolean))) as string[];
+    const unlinked = noPotions.filter((r) => !discordOf.has(r.member_id)).map((r) => r.ign);
+    const who = [...users.map((u) => `<@${u}>`), ...unlinked].join(' ');
+    payloads.push({
+      content: `🧪 **No potion loadout saved yet:** ${who}\nRun \`/assault potions\` (pick a preset → tweak → save, about a minute). Until then you're measured on ${noPotions.some((r) => r.battle.loadoutSource === 'provisional') ? 'a preset a leader picked or ' : ''}the Mid preset.`.slice(0, 2000),
+      allowed_mentions: { parse: [], users: users.slice(0, 100) },
+    });
+  }
+  return payloads;
+}
+
+/**
+ * With the day-ahead notice: post the wave overview, then repost the pinned board so it sits
+ * right under it (fresh pin at the bottom of the channel). Board falls back to nothing if unbound.
+ */
+export async function postDayAheadRoster(supabase: SupabaseClient, guildId: string, channelId: string) {
+  const errors: string[] = [];
+  for (const p of await buildWaveOverview(supabase, guildId)) {
+    const r = await postToChannelRich(channelId, p as Record<string, unknown>);
+    if (!r.ok) errors.push(r.error ?? 'overview post failed');
+    await new Promise((res) => setTimeout(res, 1100));
+  }
+  const key = rosterKey(guildId);
+  if (await getLiveRow(supabase, key)) {
+    const r = await publishLive(supabase, key, await buildRosterBoard(supabase, guildId), { mode: 'repost', pin: true, force: true });
+    if (!r.ok && r.error) errors.push(r.error);
+  }
+  return { ok: !errors.length, errors };
+}
+
+/** True when the guild's pinned board is bound (then the notice itself skips duplicate buttons). */
+export async function hasRosterBoard(supabase: SupabaseClient, guildId: string) {
+  return !!(await getLiveRow(supabase, rosterKey(guildId)));
 }
 
 export const rosterPayloadsFor = (supabase: SupabaseClient, key: string) => buildRosterBoard(supabase, key.slice(ROSTER_PREFIX.length));

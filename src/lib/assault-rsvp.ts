@@ -8,6 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase-server';
 import { getAssaultConfig, nextAssaultLaunchUnix } from '@/lib/assault-service';
+import { getAllClaimLocks } from '@/lib/account-service';
 
 export type RsvpStatus = 'in' | 'maybe' | 'out';
 export type EffectiveRsvp = RsvpStatus | 'no_reply' | 'none';
@@ -66,3 +67,45 @@ export function rsvpComponents(guildId: string, waveUnix: number) {
   ];
 }
 
+
+/**
+ * Characters counted for a wave: auto with no answer = in, any in/maybe answer (user rule
+ * 2026-11-29: prep pings only reach in + maybe). Lightweight: no full roster build.
+ */
+export async function waveAssaulters(guildId: string, waveUnix: number, supabase: SupabaseClient = createAdminClient()) {
+  const [{ data: roster }, answers] = await Promise.all([
+    supabase.from('assault_roster').select('member_id, ign, participation').eq('guild_id', guildId),
+    rsvpsForWave(guildId, waveUnix, supabase),
+  ]);
+  return (roster ?? [])
+    .map((r) => ({
+      member_id: r.member_id as string,
+      ign: r.ign as string,
+      effective: effectiveRsvp((r.participation ?? 'auto') as 'auto' | 'opt_in' | 'none', answers.get(r.member_id as string) ?? null),
+    }))
+    .filter((r) => r.effective === 'in' || r.effective === 'maybe');
+}
+
+/** Discord user per character: members.discord_id, else the claimed account's linked Discord (alts included). */
+export async function discordIdsFor(memberIds: string[], supabase: SupabaseClient = createAdminClient()) {
+  const out = new Map<string, string>();
+  if (!memberIds.length) return out;
+  const { data: direct } = await supabase.from('members').select('id, discord_id').in('id', memberIds);
+  for (const m of direct ?? []) if (m.discord_id) out.set(m.id as string, m.discord_id as string);
+  const missing = memberIds.filter((id) => !out.has(id));
+  if (!missing.length) return out;
+  const locks = await getAllClaimLocks(supabase);
+  const owners = new Map<string, string>();
+  for (const id of missing) {
+    const l = locks.get(id);
+    if (l?.status === 'approved') owners.set(id, l.user_id);
+  }
+  if (!owners.size) return out;
+  const { data: links } = await supabase.from('user_discord_links').select('user_id, discord_id').in('user_id', Array.from(new Set(owners.values())));
+  const linkOf = new Map((links ?? []).map((l) => [l.user_id as string, l.discord_id as string]));
+  owners.forEach((uid, mid) => {
+    const d = linkOf.get(uid);
+    if (d) out.set(mid, d);
+  });
+  return out;
+}
