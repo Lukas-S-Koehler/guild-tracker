@@ -164,6 +164,17 @@ function LoadoutPill({ r }: { r: RosterRow }) {
   );
 }
 
+/** Per-mob AP target: first 2 hits at the mob's own level, then 2 hits scaled to Lv 100. */
+function ApTarget({ e, ap }: { e: RosterRow['battle']['enemies'][number]; ap: number }) {
+  if (e.hits == null || e.hits > 2) {
+    if (e.apFor2 == null) return <span className="text-muted-foreground">—</span>;
+    return <span className="text-amber-500" title={`${e.apFor2.toLocaleString()} AP for 2 hits at Lv ${e.level} (now ${ap.toLocaleString()})`}>+{(e.apFor2 - ap).toLocaleString()} AP → 2 hits</span>;
+  }
+  if (e.apFor2At100 == null) return <span className="text-muted-foreground">{e.level >= 100 ? '' : '—'}</span>;
+  if (e.apFor2At100 <= ap) return <span className="text-emerald-500" title="Still 2 hits with this mob scaled to Lv 100">✓ 2 hits at Lv 100</span>;
+  return <span className="text-sky-400" title={`${e.apFor2At100.toLocaleString()} AP for 2 hits with this mob scaled to Lv 100 (now ${ap.toLocaleString()})`}>+{(e.apFor2At100 - ap).toLocaleString()} AP → 2 at Lv 100</span>;
+}
+
 /** Not their own loadout: measured on a leader's provisional preset or the Mid default. */
 function SourceTag({ r }: { r: RosterRow }) {
   const src = r.battle.loadoutSource;
@@ -459,11 +470,15 @@ function Drawer({
                           <tr key={e.id} className="border-b last:border-0">
                             <td className="py-1 pr-2">{e.name}</td>
                             <td className="py-1 pr-2 text-muted-foreground tabular-nums">Lv {e.level}</td>
-                            <td className={`py-1 text-right font-semibold tabular-nums ${hitsClass(e.hits)}`}>{e.hits ?? '—'} hits</td>
+                            <td className={`py-1 pr-2 text-right font-semibold tabular-nums ${hitsClass(e.hits)}`}>{e.hits ?? '—'} hits</td>
+                            <td className="py-1 text-right tabular-nums text-[11px]"><ApTarget e={e} ap={b.stats?.attackPower ?? 0} /></td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
+                    <p className="text-[11px] text-muted-foreground">
+                      Right column: attack power still needed for 2 hits, then for 2 hits with the mob scaled to Lv 100 (same accuracy, crit and slayer).
+                    </p>
                     <p className="text-[11px] text-muted-foreground">
                       {!b.canScale
                         ? 'Enemy scaling opens at CL 80.'

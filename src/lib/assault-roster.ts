@@ -140,7 +140,9 @@ export interface RosterRow {
     /** Hits are only meaningful with gear set on /combat. */
     computed: boolean;
     stats: { attackPower: number; protection: number; agility: number; accuracy: number; critChance: number; critDamage: number } | null;
-    enemies: { id: number; name: string; level: number; hits: number | null }[];
+    /** apFor2: total AP for 2 hits at the mob's own level (null = already ≤2 or can't hit).
+     *  apFor2At100: total AP for 2 hits with the mob scaled to Lv 100 (null = mob is Lv 100+ or can't hit). */
+    enemies: { id: number; name: string; level: number; hits: number | null; apFor2: number | null; apFor2At100: number | null }[];
     /** e.g. [{hits:2,count:2},{hits:3,count:4}] at the zone's own levels. */
     dist: { hits: number; count: number }[];
     worstHits: number | null;
@@ -682,7 +684,21 @@ export function buildRosterRow(r: RosterSnapshot, ctx: RosterRowContext): Roster
   const fighter = bestFighter ?? fighterWith(null);
   const enemyHits = computed
     ? zoneEnemies
-        .map((e) => ({ id: e.id, name: e.name, level: e.level, hits: matchup(fighter, { level: e.level, hp: e.health }, slayer[e.id] ?? 0).hits }))
+        .map((e) => {
+          const hits = matchup(fighter, { level: e.level, hp: e.health }, slayer[e.id] ?? 0).hits;
+          // Same expected-damage model as the hits: AP drives it, accuracy/crit/slayer stay as they are.
+          const apAt = (level: number, hp: number) => {
+            const L = Math.max(1, Math.round(level));
+            const hc = calcHitChance(fighter.accuracy, L);
+            return hc > 0 ? findAPForHits(2, hp, hc, fighter.critChance, fighter.critDamage, L, fighter.damageFlat, slayer[e.id] ?? 0, fighter.attackPower) : null;
+          };
+          const at100 = resolveAt(e, 100);
+          return {
+            id: e.id, name: e.name, level: e.level, hits,
+            apFor2: hits != null && hits <= 2 ? null : apAt(e.level, e.health),
+            apFor2At100: e.level >= 100 ? null : apAt(at100.level, at100.hp),
+          };
+        })
         .sort((a, b) => (a.hits ?? 99) - (b.hits ?? 99) || a.level - b.level)
     : [];
   const distMap = new Map<number, number>();

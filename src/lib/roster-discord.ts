@@ -339,7 +339,7 @@ function memberEmbed(r: RosterRow, roster: Roster, goals: GoalSet) {
       })(),
       {
         name: '🎯 Goals',
-        value: results.map((x) => `${TIER_EMOJI[x.tier]} ${TRACKS.find((t) => t.id === x.id)!.label}`).join(' · ').slice(0, 1024),
+        value: results.map((x) => `${x.measured ? TIER_EMOJI[x.tier] : '❔'} ${TRACKS.find((t) => t.id === x.id)!.label}`).join(' · ').slice(0, 1024),
       },
       ...(move
         ? [{ name: '➡️ Next best move', value: `${move.title}${move.cost != null ? ` · ${fmtGold(move.cost)}g${move.costNote ? ` (${move.costNote})` : ''}` : ''}${move.detail ? `\n-# ${move.detail}` : ''}`.slice(0, 1024) }]

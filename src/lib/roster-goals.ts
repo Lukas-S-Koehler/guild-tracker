@@ -244,7 +244,8 @@ export function evaluateTrack(r: RosterRow, def: TrackDef, g: GoalSet): TrackRes
     }
     case 'potions': {
       // No tier until they save their own (user rule): the Mid/provisional fallback only feeds the hits.
-      if (r.battle.loadoutSource !== 'own' || !r.battle.loadout) return out(0, 'none set yet', 0);
+      // Not measured (shows "?" like Battle without gear), but keep the next step for the save move.
+      if (r.battle.loadoutSource !== 'own' || !r.battle.loadout) return { ...out(0, 'no own loadout yet', 0, false), next: nextText(0) };
       const t = r.battle.potionTier;
       return out(t, r.battle.preset ? `${r.battle.preset.label} preset` : 'custom loadout', t >= 5 ? 1 : 0);
     }

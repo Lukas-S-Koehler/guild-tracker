@@ -365,7 +365,8 @@ export function computeMoves(r: RosterRow, ctx: MoveContext): Move[] {
   const results = evaluateGoals(r, ctx.goals);
   const moves: (Move & { score: number })[] = [];
   for (const res of results) {
-    if (!res.measured || res.next == null) continue;
+    // Potions without an own loadout aren't measured, but still get the "save your own" move.
+    if ((!res.measured && res.id !== 'potions') || res.next == null) continue;
     const def = TRACKS.find((t) => t.id === res.id)!;
     const ths = ctx.goals.tracks[res.id].thresholds;
     let list: Move[] = [];

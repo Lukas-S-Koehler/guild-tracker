@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, RefreshCw, Swords, Trash2, UserPlus, Save, FlaskConical, Shield, Info, X, Pin } from 'lucide-react';
+import { Loader2, RefreshCw, Swords, Trash2, UserPlus, Save, FlaskConical, Shield, Info, X, Pin, ChevronDown, Check } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useApiClient } from '@/lib/api-client';
 import { RECOMMENDED_PRESET_ID } from '@/lib/potion-rules';
@@ -312,23 +312,8 @@ export default function CombatClient() {
         </div>
       </div>
 
-      {/* character switcher: all your characters + alts across Dream guilds */}
-      <div className="flex flex-wrap gap-1.5">
-        {usable.map((c) => (
-          <button
-            key={c.member_id}
-            onClick={() => setMemberId(c.member_id)}
-            className={`flex items-center gap-1.5 text-sm border rounded-md px-2 py-1 transition-colors ${
-              c.member_id === memberId ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-muted'
-            }`}
-          >
-            {c.avatar_url && <img src={c.avatar_url} alt="" className="h-5 w-5 rounded" />}
-            {c.ign}
-            <span className="text-[10px] opacity-70">{c.guild_nickname}</span>
-            {!c.claimed && <span className="text-[10px] opacity-60">alt</span>}
-          </button>
-        ))}
-      </div>
+      {/* character switcher: dropdown with all your characters + alts across Dream guilds */}
+      <CharacterPicker chars={usable} selected={memberId} onSelect={setMemberId} />
 
       {error && <p className="text-sm text-red-500">{error}</p>}
       {notice && (
@@ -357,6 +342,46 @@ export default function CombatClient() {
         <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin" /></div>
       )}
     </div>
+  );
+}
+
+/* ─────────────────────────── character picker ─────────────────────────── */
+
+function CharacterPicker({ chars, selected, onSelect }: { chars: AccountCharacter[]; selected: string | null; onSelect: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const cur = chars.find((c) => c.member_id === selected) ?? null;
+  const label = (c: AccountCharacter) => (
+    <>
+      {c.avatar_url && <img src={c.avatar_url} alt="" className="h-5 w-5 rounded" />}
+      <span className="font-medium">{c.ign}</span>
+      <span className="text-[10px] opacity-70">{c.guild_nickname}</span>
+      {!c.claimed && <span className="text-[10px] opacity-60">alt</span>}
+    </>
+  );
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button className="flex items-center gap-1.5 text-sm border rounded-md px-2 py-1 hover:bg-muted transition-colors">
+          {cur ? label(cur) : <span className="text-muted-foreground">Pick a character</span>}
+          <span className="text-[10px] text-muted-foreground ml-1">{chars.length > 1 ? `${chars.length} characters` : ''}</span>
+          <ChevronDown className={`h-3.5 w-3.5 opacity-70 transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64 p-1">
+        <div className="max-h-80 overflow-y-auto">
+          {chars.map((c) => (
+            <button
+              key={c.member_id}
+              onClick={() => { onSelect(c.member_id); setOpen(false); }}
+              className={`w-full flex items-center gap-1.5 text-sm rounded px-2 py-1.5 text-left hover:bg-muted ${c.member_id === selected ? 'bg-muted' : ''}`}
+            >
+              {label(c)}
+              {c.member_id === selected && <Check className="h-3.5 w-3.5 ml-auto text-primary" />}
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 

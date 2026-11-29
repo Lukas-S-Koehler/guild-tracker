@@ -694,11 +694,11 @@ export function GoalsSection({ r, goals, eligibility }: { r: RosterRow; goals: G
         <div className="grid grid-cols-[6.5rem_1fr_4rem] sm:grid-cols-[8.5rem_1fr_4.5rem] items-center gap-3 text-xs">
           <span className="font-medium truncate" title={def.hint}>{def.label}</span>
           <TierLadder res={res} />
-          <span className={`text-right font-medium ${res.measured ? TEXT_STYLE[res.tier] : 'text-amber-500'}`}>{res.measured ? tierName(res.tier) : 'Set up'}</span>
+          <span className={`text-right font-medium ${res.measured ? TEXT_STYLE[res.tier] : 'text-amber-500'}`}>{res.measured ? tierName(res.tier) : res.id === 'potions' ? '?' : 'Set up'}</span>
         </div>
         <div className="sm:pl-[9.25rem] text-[11px] text-muted-foreground flex items-start justify-between gap-2">
           <span>
-            {!res.measured ? 'Set the prerequisites to get measured' : (
+            {!res.measured ? (res.id === 'potions' ? <>No own loadout yet · <Link href="/assault/potions" className="text-crystal hover:underline">save yours</Link> ({res.next})</> : 'Set the prerequisites to get measured') : (
               <>
                 {res.current}
                 {res.next ? <> · <span className={TEXT_STYLE[res.tier + 1]}>{tierName(res.tier + 1)}</span>: {res.next}</> : null}
@@ -900,7 +900,7 @@ export function GoalsView({ rows, goals, mine = [], onOpen }: { rows: RosterRow[
                       const res = results.find((x) => x.id === t.id)!;
                       return (
                         <td key={t.id} className={`py-2 px-1.5 text-center align-top ${gi && !ti ? 'border-l' : ''}`}>
-                          <TierPip tier={res.tier} measured={res.measured} title={`${t.label}: ${res.measured ? tierName(res.tier) : 'set up first'} · ${res.current}${res.next ? `\nNext: ${res.next}` : ''}`} />
+                          <TierPip tier={res.tier} measured={res.measured} title={`${t.label}: ${res.measured ? tierName(res.tier) : res.id === 'potions' ? 'save your own loadout' : 'set up first'} · ${res.current}${res.next ? `\nNext: ${res.next}` : ''}`} />
                           {detailed && res.measured && (
                             <div className="mx-auto mt-1 w-[5.5rem] space-y-0.5">
                               <div className="text-[10px] leading-tight text-foreground/80 truncate" title={res.current}>{res.current}</div>
