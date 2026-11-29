@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, CircleDashed, Coins, Dumbbell, FlaskConical, Gift, Scale, ShieldCheck, Sparkles, Star, Wrench } from 'lucide-react';
@@ -9,7 +9,7 @@ import {
 } from '@/lib/roster-moves';
 import type { RosterRow } from '@/lib/assault-roster';
 import {
-  IMPORTANCE_LABEL, TIERS, TIER_MEANING, TRACKS, belowMinimum, evaluateGoals, meetsMinimum, prerequisites, reminders,
+  TIERS, TIER_MEANING, TRACKS, belowMinimum, evaluateGoals, meetsMinimum, prerequisites, readinessScore, reminders,
   type GoalSet, type TrackDef, type TrackResult,
 } from '@/lib/roster-goals';
 
@@ -24,7 +24,6 @@ const TIER_STYLE = [
 ];
 const BAR_STYLE = ['bg-muted-foreground/30', 'bg-amber-700', 'bg-zinc-400', 'bg-yellow-400', 'bg-sky-400', 'bg-gradient-to-r from-crystal to-fuchsia-500'];
 const TEXT_STYLE = ['text-muted-foreground', 'text-amber-600', 'text-zinc-300', 'text-yellow-400', 'text-sky-300', 'text-crystal'];
-const IMPORTANCE_STYLE = { core: 'text-foreground', high: 'text-foreground/80', medium: 'text-muted-foreground', bonus: 'text-muted-foreground italic' };
 
 export const tierName = (t: number) => (t === 0 ? 'Not yet' : TIERS[t - 1]);
 
@@ -42,11 +41,70 @@ export function TierChip({ tier, small }: { tier: number; small?: boolean }) {
 
 const defOf = (id: TrackResult['id']) => TRACKS.find((t) => t.id === id) as TrackDef;
 
-function ProgressBar({ res }: { res: TrackResult }) {
+
+
+/** Tracks grouped by importance, so rows don't each carry an importance label. */
+export const GOAL_GROUPS: { id: string; label: string; hint: string; tracks: TrackDef[] }[] = [
+  { id: 'core', label: 'Core', hint: 'Matters most for the assault', tracks: TRACKS.filter((t) => t.importance === 'core') },
+  // Potions sit with Important (user rule), whatever their move weight.
+  { id: 'high', label: 'Important', hint: 'Big impact, worth working on', tracks: (['hunting_mastery', 'battle_pet', 'pet_mastery', 'potions'] as const).map((id) => TRACKS.find((t) => t.id === id)!) },
+  { id: 'extra', label: 'Extras', hint: 'Nice to have', tracks: TRACKS.filter((t) => (t.importance === 'medium' || t.importance === 'bonus') && t.id !== 'potions') },
+];
+const SHORT_LABEL: Partial<Record<TrackResult['id'], string>> = { hunting_mastery: 'Hunt mastery' };
+const shortLabel = (d: TrackDef) => SHORT_LABEL[d.id] ?? d.label;
+
+const PIP_STYLE = [
+  'border border-dashed border-muted-foreground/40 text-muted-foreground',
+  'bg-amber-700/80 text-white',
+  'bg-zinc-400 text-black',
+  'bg-yellow-400 text-black',
+  'bg-sky-400 text-black',
+  'bg-gradient-to-br from-crystal to-fuchsia-500 text-white',
+];
+/** Top 3 readiness ranks get medal colours. */
+const RANK_STYLE: Record<number, string> = {
+  1: 'bg-yellow-400 text-black',
+  2: 'bg-zinc-300 text-black',
+  3: 'bg-amber-700 text-white',
+};
+
+/** Compact tier marker: first letter of the tier in its colour (– = not yet, ? = can't be measured). */
+export function TierPip({ tier, measured = true, title }: { tier: number; measured?: boolean; title?: string }) {
+  if (!measured) {
+    return <span title={title ?? 'Set up first'} className="inline-flex h-5 w-5 items-center justify-center rounded border border-amber-500/50 text-[10px] font-bold text-amber-500">?</span>;
+  }
   return (
-    <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-      <div className={`h-full ${BAR_STYLE[Math.min(5, res.tier + 1)]}`} style={{ width: `${Math.round((res.next == null ? 1 : res.progress) * 100)}%` }} />
+    <span title={title ?? tierName(tier)} className={`inline-flex h-5 w-5 items-center justify-center rounded text-[10px] font-bold ${PIP_STYLE[tier]}`}>
+      {tier ? TIERS[tier - 1][0] : '–'}
+    </span>
+  );
+}
+
+/** Five steps Bronze → Dream: reached steps filled, the next one filled by progress. */
+function TierLadder({ res }: { res: TrackResult }) {
+  return (
+    <div className="flex gap-0.5 w-full">
+      {TIERS.map((t, i) => {
+        const step = i + 1;
+        const pct = step <= res.tier ? 100 : step === res.tier + 1 && res.measured && res.next != null ? Math.round(res.progress * 100) : 0;
+        return (
+          <div key={t} className="h-1.5 flex-1 rounded-full bg-muted overflow-hidden" title={t}>
+            <div className={`h-full ${BAR_STYLE[step]}`} style={{ width: `${pct}%` }} />
+          </div>
+        );
+      })}
     </div>
+  );
+}
+
+/** Tier legend: B S G C D pips with names. */
+export function TierLegend() {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground">
+      {TIERS.map((t, i) => (
+        <span key={t} className="inline-flex items-center gap-1" title={TIER_MEANING[t]}><TierPip tier={i + 1} title={TIER_MEANING[t]} />{t}</span>
+      ))}
+    </span>
   );
 }
 
@@ -564,14 +622,16 @@ function BowWeigh({ r, goals, current }: { r: RosterRow; goals: GoalSet; current
 /** Next best moves list (drawer). Pet and bow moves can open the weigh-options view. */
 export function MovesList({ r, goals, noPotions }: { r: RosterRow; goals: GoalSet; noPotions?: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
   const list = r.moves.filter((m) => m.kind !== 'setup' && !(noPotions && m.track === 'potions'));
   if (!list.length) return null;
+  const visible = list.slice(0, all ? 5 : 3);
   const results = evaluateGoals(r, goals);
   const tierOfTrack = (id: string) => results.find((x) => x.id === id)?.tier ?? 0;
   return (
     <div className="space-y-1.5">
       <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Next best moves</div>
-      {list.slice(0, 5).map((m, i) => {
+      {visible.map((m, i) => {
         const Icon = MOVE_ICON[m.kind];
         const label = m.track === 'setup' ? 'Setup' : m.track === 'class' ? 'Class' : defOf(m.track).label;
         const key = `${m.track}:${i}`;
@@ -607,7 +667,14 @@ export function MovesList({ r, goals, noPotions }: { r: RosterRow; goals: GoalSe
           </div>
         );
       })}
-      <p className="text-[10px] text-muted-foreground">Prices are recent market sales (gear at base tier). Ranked by importance, then cost.</p>
+      <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+        <span>Market prices (gear at base tier). Ranked by importance, then cost.</span>
+        {list.length > 3 && (
+          <button type="button" className="shrink-0 text-crystal hover:underline" onClick={() => setAll((v) => !v)}>
+            {all ? 'Show fewer' : `Show ${Math.min(5, list.length) - 3} more`}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -617,132 +684,247 @@ export function MovesList({ r, goals, noPotions }: { r: RosterRow; goals: GoalSe
 export function GoalsSection({ r, goals, eligibility }: { r: RosterRow; goals: GoalSet; eligibility?: boolean }) {
   const results = evaluateGoals(r, goals).filter((x) => !(eligibility && x.id === 'potions'));
   const [weigh, setWeigh] = useState<string | null>(null);
+  const resOf = (id: TrackResult['id']) => results.find((x) => x.id === id);
+
+  const trackRow = (res: TrackResult) => {
+    const def = defOf(res.id);
+    const canWeigh = (res.id === 'pet_hunt' || res.id === 'battle_pet' || res.id === 'bow') && res.measured && res.tier < 5;
+    return (
+      <div key={res.id} className="space-y-1">
+        <div className="grid grid-cols-[6.5rem_1fr_4rem] sm:grid-cols-[8.5rem_1fr_4.5rem] items-center gap-3 text-xs">
+          <span className="font-medium truncate" title={def.hint}>{def.label}</span>
+          <TierLadder res={res} />
+          <span className={`text-right font-medium ${res.measured ? TEXT_STYLE[res.tier] : 'text-amber-500'}`}>{res.measured ? tierName(res.tier) : 'Set up'}</span>
+        </div>
+        <div className="sm:pl-[9.25rem] text-[11px] text-muted-foreground flex items-start justify-between gap-2">
+          <span>
+            {!res.measured ? 'Set the prerequisites to get measured' : (
+              <>
+                {res.current}
+                {res.next ? <> · <span className={TEXT_STYLE[res.tier + 1]}>{tierName(res.tier + 1)}</span>: {res.next}</> : null}
+              </>
+            )}
+          </span>
+          {canWeigh && (
+            <button type="button" className="shrink-0 inline-flex items-center gap-0.5 text-crystal hover:underline" onClick={() => setWeigh(weigh === res.id ? null : res.id)}>
+              <Scale className="h-3 w-3" />{weigh === res.id ? 'Hide' : 'Options'}
+            </button>
+          )}
+        </div>
+        {weigh === 'pet_hunt' && res.id === 'pet_hunt' && <HuntWeigh r={r} goals={goals} current={res.tier} />}
+        {weigh === 'battle_pet' && res.id === 'battle_pet' && <BattleWeigh r={r} current={res.tier} />}
+        {weigh === 'bow' && res.id === 'bow' && <BowWeigh r={r} goals={goals} current={res.tier} />}
+      </div>
+    );
+  };
+
   return (
-    <section className="rounded-lg border p-3 space-y-3">
-      <h3 className="text-sm font-semibold flex items-center gap-1.5"><Sparkles className="h-4 w-4" />Goals</h3>
+    <section className="space-y-4">
       {!eligibility && <SetupEligibility r={r} goals={goals} />}
       <MovesList r={r} goals={goals} noPotions={eligibility} />
-      {results.map((res) => {
-        const def = defOf(res.id);
-        return (
-          <div key={res.id} className="space-y-1">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span title={def.hint}>
-                <span className="font-medium">{def.label}</span>
-                <span className={`ml-1.5 text-[10px] ${IMPORTANCE_STYLE[def.importance]}`}>{IMPORTANCE_LABEL[def.importance]}</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="text-muted-foreground">{res.current}</span>
-                <TierChip tier={res.tier} small />
-              </span>
+      <div className="space-y-3 rounded-lg border p-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold flex items-center gap-1.5"><Sparkles className="h-4 w-4" />Tiers</h3>
+          <TierLegend />
+        </div>
+        {GOAL_GROUPS.map((g) => {
+          const list = g.tracks.map((t) => resOf(t.id)).filter((x): x is TrackResult => !!x);
+          if (!list.length) return null;
+          return (
+            <div key={g.id} className="space-y-2">
+              <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-muted-foreground" title={g.hint}>
+                {g.label}
+                <span className="h-px flex-1 bg-border" />
+              </div>
+              {list.map(trackRow)}
             </div>
-            <ProgressBar res={res} />
-            <div className="text-[11px] text-muted-foreground flex items-center justify-between gap-2">
-              <span>
-                {!res.measured ? 'Set the prerequisites to get measured' : res.next ? <>Next <span className={TEXT_STYLE[res.tier + 1]}>{tierName(res.tier + 1)}</span>: {res.next}</> : <span className="text-crystal">Dream: perfect</span>}
-              </span>
-              {(res.id === 'pet_hunt' || res.id === 'battle_pet' || res.id === 'bow') && res.measured && res.tier < 5 && (
-                <button type="button" className="shrink-0 inline-flex items-center gap-0.5 text-crystal hover:underline" onClick={() => setWeigh(weigh === res.id ? null : res.id)}>
-                  <Scale className="h-3 w-3" />{weigh === res.id ? 'Hide options' : 'Weigh options'}
-                </button>
-              )}
-            </div>
-            {weigh === 'pet_hunt' && res.id === 'pet_hunt' && <HuntWeigh r={r} goals={goals} current={res.tier} />}
-            {weigh === 'battle_pet' && res.id === 'battle_pet' && <BattleWeigh r={r} current={res.tier} />}
-            {weigh === 'bow' && res.id === 'bow' && <BowWeigh r={r} goals={goals} current={res.tier} />}
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </section>
   );
 }
 
 /** Goals view of the roster: tier ladder, team progress per element, everyone's tiers + next step. */
 export function GoalsView({ rows, goals, mine = [], onOpen }: { rows: RosterRow[]; goals: GoalSet; mine?: string[]; onOpen: (r: RosterRow) => void }) {
-  const evaluated = rows.map((r) => {
-    const results = evaluateGoals(r, goals);
-    return { r, results, ok: meetsMinimum(r, results), move: r.moves[0] ?? null };
-  });
+  const evaluated = rows
+    .map((r) => {
+      const results = evaluateGoals(r, goals);
+      return { r, results, ok: meetsMinimum(r, results), move: r.moves[0] ?? null, score: readinessScore(results), rank: 0 };
+    })
+    .sort((a, b) => b.score - a.score || (b.r.combat_level ?? 0) - (a.r.combat_level ?? 0));
+  // Ties share a rank.
+  evaluated.forEach((e, i) => { e.rank = i && evaluated[i - 1].score === e.score ? evaluated[i - 1].rank : i + 1; });
   const n = rows.length || 1;
+  const okCount = evaluated.filter((e) => e.ok).length;
+  const [detailed, setDetailedState] = useState(false);
+  useEffect(() => {
+    try { if (window.localStorage.getItem('roster-goals-detailed') === '1') setDetailedState(true); } catch { /* storage blocked */ }
+  }, []);
+  const setDetailed = (v: boolean) => {
+    setDetailedState(v);
+    try { window.localStorage.setItem('roster-goals-detailed', v ? '1' : '0'); } catch { /* storage blocked */ }
+  };
+  const showThresholds = detailed;
 
   return (
     <div className="space-y-4">
+      <div className="flex justify-end">
+        <div className="flex rounded-md border p-0.5">
+          {([false, true] as const).map((v) => (
+            <button
+              key={String(v)}
+              type="button"
+              onClick={() => setDetailed(v)}
+              className={`rounded px-3 py-1 text-xs font-medium ${detailed === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
+            >
+              {v ? 'Detailed' : 'Compact'}
+            </button>
+          ))}
+        </div>
+      </div>
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base">Team progress</CardTitle>
-          <CardDescription>
-            {TIERS.map((t, i) => (
-              <span key={t} className="mr-3 whitespace-nowrap"><span className={TEXT_STYLE[i + 1]}>{t}</span> = {TIER_MEANING[t].toLowerCase()}</span>
-            ))}
-            <span className="block mt-1">
-              <b className="text-foreground">{evaluated.filter((e) => e.ok).length}/{rows.length}</b> meet the minimum. Leaders set the tiers in Admin → Assault → Roster goals.
-            </span>
-          </CardDescription>
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div>
+              <CardTitle className="text-base">Team progress</CardTitle>
+              <CardDescription className="mt-1.5"><TierLegend /></CardDescription>
+            </div>
+            <div className="text-right">
+              <div className="text-2xl font-semibold tabular-nums leading-none">
+                {okCount}<span className="text-base text-muted-foreground">/{rows.length}</span>
+              </div>
+              <div className="text-[11px] text-muted-foreground">meet the minimum</div>
+            </div>
+          </div>
         </CardHeader>
-        <CardContent className="space-y-3">
-          {TRACKS.map((def) => {
+        <CardContent className="space-y-2.5">
+          {GOAL_GROUPS.map((g) => (
+          <div key={g.id} className="space-y-2">
+          <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-muted-foreground" title={g.hint}>{g.label}<span className="h-px flex-1 bg-border" /></div>
+          {g.tracks.map((def) => {
             const counts = [0, 0, 0, 0, 0, 0];
             for (const e of evaluated) counts[e.results.find((x) => x.id === def.id)!.tier]++;
+            const th = goals.tracks[def.id].thresholds;
             return (
-              <div key={def.id} className="space-y-1">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span title={def.hint}>
-                    <span className="font-medium">{def.label}</span>
-                    <span className={`ml-1.5 text-[10px] ${IMPORTANCE_STYLE[def.importance]}`}>{IMPORTANCE_LABEL[def.importance]}</span>
-                  </span>
-                  <span className="text-muted-foreground"><b className="text-foreground">{counts.slice(1).reduce((a, b) => a + b, 0)}</b>/{rows.length} at Bronze+</span>
-                </div>
+              <div key={def.id} className="grid grid-cols-[minmax(7rem,10rem)_1fr_auto] items-center gap-3">
+                <span className="text-xs font-medium truncate" title={def.hint}>{def.label}</span>
                 <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
-                  {counts.map((c, t) => (c ? <div key={t} className={BAR_STYLE[t]} style={{ width: `${(c / n) * 100}%` }} title={`${tierName(t)}: ${c}`} /> : null))}
+                  {counts.map((c, t) =>
+                    c ? (
+                      <div
+                        key={t}
+                        className={BAR_STYLE[t]}
+                        style={{ width: `${(c / n) * 100}%` }}
+                        title={`${tierName(t)}${t ? ` (${def.tierText(t - 1, th, goals)})` : ''}: ${c}`}
+                      />
+                    ) : null
+                  )}
                 </div>
-                <div className="flex gap-x-3 gap-y-0.5 flex-wrap text-[10px] text-muted-foreground">
-                  {TIERS.map((t, i) => (
-                    <span key={t}><span className={TEXT_STYLE[i + 1]}>{t}</span> {def.tierText(i, goals.tracks[def.id].thresholds, goals)} ({counts[i + 1]})</span>
-                  ))}
-                </div>
+                <span className="text-[11px] text-muted-foreground tabular-nums whitespace-nowrap">
+                  <b className="text-foreground">{counts.slice(1).reduce((a, b) => a + b, 0)}</b>/{rows.length} Bronze+
+                </span>
+                {showThresholds && (
+                  <div className="col-span-3 -mt-1 flex gap-x-3 gap-y-0.5 flex-wrap text-[10px] text-muted-foreground">
+                    {TIERS.map((t, i) => (
+                      <span key={t}><span className={TEXT_STYLE[i + 1]}>{t}</span> {def.tierText(i, th, goals)} ({counts[i + 1]})</span>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })}
+          </div>
+          ))}
+          <div className="pt-1 text-[10px] text-muted-foreground">
+            Leaders set the tiers in Admin → Assault → Roster goals.{!detailed && ' Switch to Detailed for the thresholds.'}
+          </div>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base">Everyone&apos;s tiers</CardTitle>
-          <CardDescription>Click a row for the breakdown. Next best move = setup first, then a missing minimum, then importance and cost.</CardDescription>
+          <CardTitle className="text-base">Assault readiness</CardTitle>
+          <CardDescription className="flex items-center justify-between gap-2 flex-wrap">
+            <span>Ranked by readiness: every goal&apos;s tier weighted by importance. {detailed ? 'Click a row for the breakdown.' : 'Hover a square for the value, click a row for the breakdown.'}</span>
+            <TierLegend />
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <div className="overflow-x-auto -mx-4 px-4">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-xs text-muted-foreground border-b">
-                  <th className="py-2 pl-2 pr-3 font-medium">Character</th>
-                  {TRACKS.map((t) => <th key={t.id} className="py-2 pr-2 font-medium whitespace-nowrap" title={t.hint}>{t.label}</th>)}
-                  <th className="py-2 font-medium">Next step</th>
+                <tr className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                  <th />
+                  {GOAL_GROUPS.map((g, gi) => (
+                    <th key={g.id} colSpan={g.tracks.length} className={`pt-1 pb-0.5 px-1 text-center font-medium ${gi ? 'border-l' : ''}`} title={g.hint}>{g.label}</th>
+                  ))}
+                  <th />
+                </tr>
+                <tr className="text-xs text-muted-foreground border-b">
+                  <th className="py-2 pl-2 pr-3 font-medium text-left">Character</th>
+                  {GOAL_GROUPS.flatMap((g, gi) => g.tracks.map((t, ti) => (
+                    <th key={t.id} className={`py-2 px-1.5 font-medium text-center whitespace-nowrap ${gi && !ti ? 'border-l' : ''}`} title={t.hint}>{shortLabel(t)}</th>
+                  )))}
+                  <th className="py-2 pl-3 font-medium text-left">Next step</th>
                 </tr>
               </thead>
               <tbody>
-                {evaluated.map(({ r, results, ok, move }) => (
+                {evaluated.map(({ r, results, ok, move, score, rank }) => (
                   <tr key={r.member_id} className={`border-b last:border-0 cursor-pointer ${mine.includes(r.member_id) ? 'bg-primary/10 shadow-[inset_3px_0_0_0] shadow-primary hover:bg-primary/15' : 'hover:bg-muted/40'}`} onClick={() => onOpen(r)}>
                     <td className="py-2 pl-2 pr-3 whitespace-nowrap">
-                      <span className="font-medium">{r.ign}</span>
-                      {mine.includes(r.member_id) && <span className="ml-1"><span className="rounded bg-primary/20 px-1 text-[10px] font-medium text-primary">you</span></span>}
-                      <ShieldCheck className={`inline h-3.5 w-3.5 ml-1 ${ok ? 'text-emerald-500' : 'text-amber-500'}`} />
-                      <div className="text-xs text-muted-foreground">CL {r.combat_level ?? '?'}</div>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1 text-[11px] font-bold tabular-nums ${RANK_STYLE[rank] ?? 'bg-muted text-muted-foreground'}`}
+                          title={`#${rank} · readiness ${score}%`}
+                        >
+                          {rank}
+                        </span>
+                        <div>
+                          <span className="font-medium">{r.ign}</span>
+                          {mine.includes(r.member_id) && <span className="ml-1"><span className="rounded bg-primary/20 px-1 text-[10px] font-medium text-primary">you</span></span>}
+                          <span title={ok ? 'Meets the minimum' : 'Below the minimum'}><ShieldCheck className={`inline h-3.5 w-3.5 ml-1 ${ok ? 'text-emerald-500' : 'text-amber-500'}`} /></span>
+                          <div className="text-xs text-muted-foreground">
+                            CL {r.combat_level ?? '?'}
+                            {detailed && <> · <span className="tabular-nums text-foreground/80">{score}%</span> ready</>}
+                          </div>
+                          {detailed && (
+                            <div className="mt-1 h-1 w-24 rounded-full bg-muted overflow-hidden">
+                              <div className="h-full bg-gradient-to-r from-amber-600 via-yellow-400 to-crystal" style={{ width: `${score}%` }} />
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     </td>
-                    {results.map((res) => (
-                      <td key={res.id} className="py-2 pr-2 whitespace-nowrap" title={`${res.current}${res.next ? ` · next: ${res.next}` : ''}`}>
-                        {res.measured ? <TierChip tier={res.tier} small /> : <span className="text-[10px] text-amber-500">set up</span>}
-                      </td>
-                    ))}
-                    <td className="py-2 text-xs text-muted-foreground whitespace-nowrap">
+                    {GOAL_GROUPS.flatMap((g, gi) => g.tracks.map((t, ti) => {
+                      const res = results.find((x) => x.id === t.id)!;
+                      return (
+                        <td key={t.id} className={`py-2 px-1.5 text-center align-top ${gi && !ti ? 'border-l' : ''}`}>
+                          <TierPip tier={res.tier} measured={res.measured} title={`${t.label}: ${res.measured ? tierName(res.tier) : 'set up first'} · ${res.current}${res.next ? `\nNext: ${res.next}` : ''}`} />
+                          {detailed && res.measured && (
+                            <div className="mx-auto mt-1 w-[5.5rem] space-y-0.5">
+                              <div className="text-[10px] leading-tight text-foreground/80 truncate" title={res.current}>{res.current}</div>
+                              {res.next != null ? (
+                                <div className="h-1 w-full rounded-full bg-muted overflow-hidden" title={`${Math.round(res.progress * 100)}% to ${tierName(res.tier + 1)}: ${res.next}`}>
+                                  <div className={`h-full ${BAR_STYLE[res.tier + 1]}`} style={{ width: `${Math.round(res.progress * 100)}%` }} />
+                                </div>
+                              ) : (
+                                <div className="text-[9px] text-crystal">maxed</div>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      );
+                    }))}
+                    <td className="py-2 pl-3 text-xs text-muted-foreground whitespace-nowrap">
                       {move?.kind === 'setup' ? (
                         <span className="rounded border border-red-500/50 bg-red-500/10 px-1.5 py-0.5 text-red-400">Set up: {move.title}</span>
                       ) : move ? (
-                        <span title={move.detail}>
+                        <span title={move.detail} className={detailed ? 'block whitespace-normal max-w-[16rem]' : undefined}>
                           {move.title}
                           {move.cost != null && <span className="text-yellow-400"> · {fmtGold(move.cost)}g</span>}
                           {move.toTier > 0 && <span className={TEXT_STYLE[move.toTier]}> → {tierName(move.toTier)}</span>}
+                          {detailed && move.detail && <span className="block text-[10px] text-muted-foreground/80 mt-0.5">{move.detail}</span>}
                         </span>
                       ) : (
                         <span className="text-crystal">All Dream</span>

@@ -11,9 +11,9 @@ import {
 import type { Participation, Roster, RosterGuild, RosterPotion, RosterRow } from '@/lib/assault-roster';
 import { HUNTING_BOWS, bowBlocker } from '@/lib/combat/hunting-gear';
 import type { GoalSet } from '@/lib/roster-goals';
-import { EligibilityVerdict, GoalsSection, GoalsView, Reminders, SetupEligibility, TierChip } from '@/components/assault/RosterGoals';
+import { EligibilityVerdict, GoalsSection, GoalsView, Reminders, TierChip } from '@/components/assault/RosterGoals';
 import { fmtGold } from '@/lib/roster-moves';
-import { TRACKS, belowMinimum, evaluateGoals, meetsMinimum, prerequisites } from '@/lib/roster-goals';
+import { TRACKS, belowMinimum, evaluateGoals, meetsMinimum, prerequisites, reminders } from '@/lib/roster-goals';
 import { GearSection } from '@/components/assault/RosterGear';
 
 interface Payload {
@@ -114,9 +114,11 @@ function HitsStrip({ r, wide }: { r: RosterRow; wide?: boolean }) {
           <Check className="h-3 w-3" />
           {scaledText ?? 'all 2 hits'}
         </span>
-      ) : (
-        <span className="text-[11px] text-muted-foreground">{b.dist.map((d) => `${d.count}×${d.hits}`).join(' · ')}</span>
-      )}
+      ) : b.apFor2Hits != null && b.stats ? (
+        <span className="text-[11px] text-muted-foreground tabular-nums" title={`${b.apFor2Hits.toLocaleString()} attack power puts every mob here at 2 hits (now ${b.stats.attackPower.toLocaleString()}, same accuracy and crit)`}>
+          +{(b.apFor2Hits - b.stats.attackPower).toLocaleString()} AP → all 2
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -287,24 +289,27 @@ function Stat({ label, value }: { label: string; value: string | number }) {
   );
 }
 
+type DrawerTab = 'goals' | 'battle' | 'hunting';
+
 function Drawer({
   r, zoneName, isOwner, isStaff, canLeaderEdit, presets, goals, nextWave, onClose, onChanged,
 }: {
   r: RosterRow; zoneName: string | null; isOwner: boolean; isStaff: boolean; canLeaderEdit: boolean;
   presets: NonNullable<Payload['presets']>; goals: GoalSet | null; nextWave: number | null; onClose: () => void; onChanged: () => void;
 }) {
-  const canEditBow = isOwner || isStaff;
+  const canEdit = isOwner || isStaff;
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [tab, setTab] = useState<DrawerTab>(goals ? 'goals' : 'battle');
   const b = r.battle;
+  useEffect(() => { if (!goals && tab === 'goals') setTab('battle'); }, [goals, tab]);
 
   const patch = async (body: Record<string, unknown>, what: string) => {
     setBusy(what);
     setMsg(null);
-    const res = await fetch('/api/assault/roster', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ member_id: r.member_id, ...body }) });
-    const data = await res.json().catch(() => ({}));
+    const err = await patchRoster(r.member_id, body);
     setBusy(null);
-    if (!res.ok) return setMsg(data.error ?? 'Failed');
+    if (err) return setMsg(err);
     onChanged();
   };
   const refresh = async () => {
@@ -320,295 +325,402 @@ function Drawer({
 
   const bows = HUNTING_BOWS.map((bw) => ({ ...bw, blocker: bowBlocker(bw, r.combat_level ?? 0, r.dexterity ?? 0) }));
   const swapPet = b.bestPet && !b.bestPet.equipped && r.equipped_pet?.species;
+  const tabs: { id: DrawerTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    ...(goals ? [{ id: 'goals' as const, label: 'Goals', icon: Sparkles }] : []),
+    { id: 'battle', label: 'Battle', icon: Swords },
+    { id: 'hunting', label: 'Hunting', icon: PawPrint },
+  ];
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex justify-end" onClick={onClose}>
-      <div className="h-full w-full max-w-xl bg-background border-l overflow-y-auto p-4 space-y-5" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-3">
-            {r.image_url && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={r.image_url} alt="" className="h-10 w-10 rounded object-cover" />
-            )}
-            <div>
-              <div className="text-lg font-semibold">{r.ign}</div>
-              <div className="text-xs text-muted-foreground">
-                CL {r.combat_level ?? '?'} · {r.character_class ?? '?'} · HM {r.hunting_mastery ?? '?'} · Pet mastery {r.pet_mastery ?? '?'} · synced {ago(r.last_sync)}
+      <div className="h-full w-full max-w-xl bg-background border-l overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        {/* ── Sticky header: who, wave answer, participation, tabs ── */}
+        <div className="sticky top-0 z-10 bg-background/95 backdrop-blur border-b px-4 pt-4 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              {r.image_url && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={r.image_url} alt="" className="h-10 w-10 rounded object-cover" />
+              )}
+              <div className="min-w-0">
+                <div className="text-lg font-semibold leading-tight">{r.ign}</div>
+                <div className="text-xs text-muted-foreground">
+                  CL {r.combat_level ?? '?'} · {r.character_class ?? '?'} · HM {r.hunting_mastery ?? '?'} · PM {r.pet_mastery ?? '?'} · synced {ago(r.last_sync)}
+                </div>
+                <div className="flex gap-3 flex-wrap text-[11px] text-muted-foreground mt-0.5">
+                  <Link className="hover:text-foreground underline-offset-2 hover:underline" href={`/p/${encodeURIComponent(r.ign)}`}>Profile</Link>
+                  <Link className="hover:text-foreground underline-offset-2 hover:underline" href="/combat">/combat</Link>
+                  {canEdit && (
+                    <button className="hover:text-foreground underline-offset-2 hover:underline disabled:opacity-50" disabled={!!busy} onClick={refresh}>
+                      {busy === 'refresh' ? 'Refreshing…' : 'Refresh from game'}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-          <Button size="sm" variant="ghost" onClick={onClose}><X className="h-4 w-4" /></Button>
-        </div>
-
-        <div className="flex gap-3 flex-wrap text-xs">
-          <Link className="underline" href={`/p/${encodeURIComponent(r.ign)}`}>Profile</Link>
-          <Link className="underline" href="/combat">Open /combat</Link>
-          {(canEditBow || isStaff) && (
-            <button className="underline disabled:opacity-50" disabled={!!busy} onClick={refresh}>
-              {busy === 'refresh' ? 'Refreshing…' : 'Refresh from game'}
-            </button>
-          )}
-        </div>
-        {msg && <p className="text-sm text-red-500">{msg}</p>}
-        {r.pets_hidden && (
-          <p className="text-xs text-amber-500">
-            Pets are hidden in game settings, so this shows the last known list. Unhide them, or add your own API key in /setup.
-          </p>
-        )}
-
-        {goals && <GoalsSection r={r} goals={goals} />}
-
-        {/* ── Battle ── */}
-        <section className="rounded-lg border p-3 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold flex items-center gap-1.5"><Swords className="h-4 w-4" />Battle</h3>
-            {zoneName && <span className="text-xs text-muted-foreground flex items-center gap-1"><MapPin className="h-3 w-3" />{zoneName}</span>}
+            <Button size="sm" variant="ghost" onClick={onClose}><X className="h-4 w-4" /></Button>
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-md bg-muted/30 px-3 py-2">
-            <div>
-              <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Best battle pet</div>
-              <div className="text-sm font-medium">
-                {b.bestPet ? <PetLabel species={b.bestPet.species} level={b.bestPet.level} tier={b.bestPet.tier} evolution={b.bestPet.evolution} /> : 'No known pets'}
-              </div>
-              {swapPet && (
-                <div className="text-[11px] text-muted-foreground">Equipped now: {r.equipped_pet!.species} L{r.equipped_pet!.level}, swap before the assault</div>
-              )}
-            </div>
-            <div className="text-right">
-              <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Gear on /combat</div>
-              <div className={`text-sm ${b.gearSet ? '' : 'text-amber-500'}`}>{b.gearSet ? 'Set' : 'Not set yet'}</div>
-            </div>
-          </div>
-
-          {b.stats ? (
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-              <Stat label="AP" value={b.stats.attackPower} />
-              <Stat label="Prot" value={b.stats.protection} />
-              <Stat label="Agi" value={b.stats.agility} />
-              <Stat label="Acc" value={b.stats.accuracy} />
-              <Stat label="Crit" value={`${b.stats.critChance}%`} />
-              <Stat label="Crit dmg" value={`${b.stats.critDamage}%`} />
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">Set your gear once on /combat to see stats and hits here.</p>
-          )}
-
-          <div className="space-y-1.5">
-            <div className="text-[10px] uppercase tracking-wide text-muted-foreground flex items-center gap-1">
-              <FlaskConical className="h-3 w-3" />Potions{b.loadout ? <span className="normal-case tracking-normal ml-1"><PresetTag r={r} /></span> : null}
-            </div>
-            {b.loadoutPotions.length ? (
-              <div className={`grid grid-cols-1 sm:grid-cols-2 gap-1.5 ${b.loadoutSource === 'own' ? '' : 'opacity-50 grayscale'}`}>
-                {b.loadoutPotions.map((p) => (
-                  <div key={p.id} className="flex items-center gap-2 rounded-md border px-2 py-1">
-                    <PotionIcon p={p} className="h-7 w-7" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium truncate">{p.name}</div>
-                      <div className="text-[10px] text-muted-foreground">{SLOT_LABEL[p.slot]} · {p.effect}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-xs text-amber-500">No potion presets found.</p>
-            )}
-            {b.loadoutSource !== 'own' && (
-              <>
-                {isOwner ? <Reminders r={r} /> : (
-                  <p className="text-[11px] text-amber-500">
-                    No own loadout yet: measured with the {b.loadoutSource === 'provisional' ? `${b.loadout} preset a leader set` : 'Mid preset (default)'}.
-                  </p>
-                )}
-                {canLeaderEdit && (
-                  <label className="flex items-center gap-2 text-xs">
-                    <span className="text-muted-foreground shrink-0">Provisional preset</span>
-                    <select
-                      className="h-8 flex-1 rounded-md border bg-background px-2 text-xs"
-                      value={b.provisionalPreset ?? ''}
-                      disabled={!!busy}
-                      onChange={(e) => {
-                        const next = e.target.value || null;
-                        const label = next ? presets.find((p) => p.id === next)?.label ?? next : 'Mid (default)';
-                        if (window.confirm(`Use ${label} as ${r.ign}'s provisional potion loadout? It only applies until they save their own.`)) {
-                          patch({ provisional_preset: next }, 'provisional');
-                        }
-                      }}
-                    >
-                      <option value="">Mid (default)</option>
-                      {presets.filter((p) => p.id !== 'mid').map((p) => (
-                        <option key={p.id} value={p.id}>{p.label}</option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </>
-            )}
-          </div>
-
-          {b.computed && (
-            <div className="space-y-2">
-              <HitsStrip r={r} wide />
-              {!b.canScale && <p className="text-[11px] text-muted-foreground">Enemy scaling opens at CL 80.</p>}
-              {b.canScale && b.scaleFixed && (
-                <p className="text-[11px] text-muted-foreground">Below CL 100, scaling puts every mob at your own CL (Lv {b.scaleMax}). At CL 100 you pick any level up to 150.</p>
-              )}
-              {b.canScale && !b.scaleFixed && b.max2HitLevel == null && (
-                <p className="text-[11px] text-muted-foreground">Once every mob here is 2 hits, this shows how far you can scale (up to Lv 150).</p>
-              )}
-              <table className="w-full text-xs">
-                <tbody>
-                  {b.enemies.map((e) => (
-                    <tr key={e.id} className="border-b last:border-0">
-                      <td className="py-1 pr-2">{e.name}</td>
-                      <td className="py-1 pr-2 text-muted-foreground tabular-nums">Lv {e.level}</td>
-                      <td className={`py-1 text-right font-semibold tabular-nums ${hitsClass(e.hits)}`}>{e.hits ?? '—'} hits</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-
-        <GearSection r={r} canEdit={canLeaderEdit} onSaved={onChanged} />
-
-        {/* ── Hunting bow ── */}
-        <section className="rounded-lg border p-3 space-y-2">
-          <h3 className="text-sm font-semibold flex items-center gap-1.5"><Target className="h-4 w-4" />Hunting bow</h3>
-          {canEditBow ? (
-            <select
-              className="h-9 w-full rounded-md border bg-background px-2 text-sm"
-              value={r.hunting.bow?.name ?? ''}
-              disabled={!!busy}
-              onChange={(e) => patch({ hunting_bow: e.target.value || null }, 'bow')}
-            >
-              <option value="">No hunting bow</option>
-              {bows.map((bw) => (
-                <option key={bw.name} value={bw.name}>
-                  {bw.name} · +{bw.huntEff}% · CL {bw.combatLevel} / DEX {bw.dexterity}{bw.blocker ? ` (${bw.blocker})` : ''}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <p className="text-sm">{r.hunting.bow ? `${r.hunting.bow.name} · +${r.hunting.bow.huntEff}% hunt efficiency` : 'Not set'}</p>
-          )}
-        </section>
-
-        {/* ── Pets ── */}
-        <section className="rounded-lg border p-3 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold flex items-center gap-1.5"><PawPrint className="h-4 w-4" />Pet stable</h3>
-            <span className="text-xs text-muted-foreground">Pet hunt power <b className="text-foreground">{r.hunting.squadPower.toLocaleString()}</b></span>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {r.hunting.squadSize} pets hunt at once (pet mastery {r.pet_mastery ?? '?'}). A squad hunts, then sleeps, so the best {r.hunting.stableSize} are counted (highlighted).
-            Only pets L{r.hunting.minPetLevel}+ can hunt at {zoneName ?? 'this location'} ({r.hunting.eligibleCount} of {r.pets.length}).
-            Encounters per hunt are a {CITADEL_NOTE}
-          </p>
-          {r.hunting.unknownPets.length > 0 && (
-            <p className="text-xs text-amber-500">Unknown pets (not counted): {r.hunting.unknownPets.join(', ')}. Super admin can add them in Admin → System → Pets.</p>
-          )}
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="text-left text-muted-foreground border-b">
-                  <th className="py-1.5 pr-2 font-medium">Pet</th>
-                  <th className="py-1.5 pr-2 font-medium">Agility</th>
-                  <th className="py-1.5 pr-2 font-medium">MS</th>
-                  <th className="py-1.5 pr-2 font-medium">Stamina</th>
-                  <th className="py-1.5 font-medium">≈ Encounters</th>
-                </tr>
-              </thead>
-              <tbody>
-                {r.pets.map((p, i) => (
-                  <tr key={`${p.name}-${i}`} className={`border-b last:border-0 ${p.inSquad ? 'bg-crystal/10' : p.eligible ? 'opacity-70' : 'opacity-40'}`}>
-                    <td className="py-1.5 pr-2 whitespace-nowrap">
-                      <PetLabel species={p.species} level={p.level} tier={p.tier} evolution={p.evolution} />
-                      {p.name !== p.species && <span className="text-muted-foreground"> “{p.name}”</span>}
-                      {p.equipped && <Badge variant="outline" className="ml-1 text-[10px] py-0">equipped</Badge>}
-                      {!p.eligible && <span className="ml-1 text-[10px] text-amber-500">below L{r.hunting.minPetLevel}</span>}
-                    </td>
-                    <td className="py-1.5 pr-2 tabular-nums">{p.agility}</td>
-                    <td className="py-1.5 pr-2 tabular-nums">{p.moveSpeed}</td>
-                    <td className="py-1.5 pr-2 tabular-nums">{p.maxStamina}</td>
-                    <td className="py-1.5 tabular-nums font-medium">{p.citadelEncounters}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {nextWave && (
-          <section className="rounded-lg border p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold">Next wave</h3>
-              <span className="text-xs text-muted-foreground">{new Date(nextWave * 1000).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-            </div>
-            {canEditBow ? (
-              <div className="flex flex-wrap gap-1.5 items-center">
-                {(['in', 'maybe', 'out'] as const).map((o) => (
-                  <button
-                    key={o}
-                    type="button"
-                    disabled={!!busy}
-                    onClick={() => patch({ rsvp: r.rsvp.answer === o ? null : o }, 'rsvp')}
-                    className={`rounded-md border px-2.5 py-1 text-xs ${r.rsvp.answer === o ? RSVP_STYLE[o] : 'text-muted-foreground hover:bg-muted'}`}
-                  >
-                    {o === 'in' ? "I'm in" : o === 'maybe' ? 'Maybe' : "Can't make it"}
-                  </button>
-                ))}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] text-muted-foreground" title={nextWave ? new Date(nextWave * 1000).toLocaleString() : undefined}>
+                {nextWave ? `Wave ${new Date(nextWave * 1000).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : 'No wave scheduled'}
+              </span>
+              {nextWave && (canEdit ? (
+                <RsvpButtons r={r} disabled={!!busy} onPick={(o) => patch({ rsvp: r.rsvp.answer === o ? null : o }, 'rsvp')} />
+              ) : (
                 <RsvpPill r={r} />
-              </div>
-            ) : (
-              <RsvpPill r={r} />
-            )}
-            <p className="text-[11px] text-muted-foreground">
-              {r.participation === 'auto'
-                ? 'Auto: counted in unless you say otherwise.'
-                : r.participation === 'opt_in'
-                  ? "Opt-in: only counted once you say you're in."
-                  : "Not assaulting by default: saying you're in counts for this wave only."}{' '}
-              Also with the buttons on the pinned roster board in Discord.
-            </p>
-          </section>
-        )}
-
-        <section className="rounded-lg border p-3 space-y-2">
-          <h3 className="text-sm font-semibold">Assault participation</h3>
-          {(() => {
-            const options: Participation[] = ['auto', 'opt_in', 'none'];
-            const locked = !isStaff && !isOwner;
-            return locked ? (
-              <p className="text-sm">
-                {PARTICIPATION_LABEL[r.participation]} <span className="text-xs text-muted-foreground">· {PARTICIPATION_HINT[r.participation]}</span>
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {options.map((o) => (
+              ))}
+            </div>
+            {canEdit ? (
+              <div className="flex rounded-md border p-0.5" title="Your default for every wave">
+                {(['auto', 'opt_in', 'none'] as const).map((o) => (
                   <button
                     key={o}
                     type="button"
                     disabled={!!busy}
                     onClick={() => o !== r.participation && patch({ participation: o }, 'participation')}
                     title={PARTICIPATION_HINT[o]}
-                    className={`rounded-md border px-2.5 py-1 text-xs transition-colors ${
-                      r.participation === o ? 'border-primary bg-primary/10 text-foreground' : 'hover:bg-muted text-muted-foreground'
-                    }`}
+                    className={`rounded px-2 py-0.5 text-[11px] ${r.participation === o ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}
                   >
-                    {PARTICIPATION_LABEL[o]}
+                    {o === 'none' ? 'Not assaulting' : PARTICIPATION_LABEL[o]}
                   </button>
                 ))}
               </div>
-            );
-          })()}
-          <p className="text-[11px] text-muted-foreground">
-            Your default for every wave. Auto = in unless you say out. Opt-in = in when you say so. Not assaulting = out unless you say in for a wave.
-          </p>
-        </section>
+            ) : (
+              <span className="text-[11px] text-muted-foreground" title={PARTICIPATION_HINT[r.participation]}>{PARTICIPATION_LABEL[r.participation]}</span>
+            )}
+          </div>
+          {msg && <p className="text-xs text-red-500">{msg}</p>}
+
+          <div className="flex gap-1 -mb-px">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium ${tab === t.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+              >
+                <t.icon className="h-4 w-4" />{t.label}
+              </button>
+            ))}
+            {zoneName && <span className="ml-auto self-center text-[11px] text-muted-foreground flex items-center gap-1"><MapPin className="h-3 w-3" />{zoneName}</span>}
+          </div>
+        </div>
+
+        <div className="p-4 space-y-4">
+          {r.pets_hidden && (
+            <p className="text-xs text-amber-500">
+              Pets are hidden in game settings, so this shows the last known list. Unhide them, or add your own API key in /setup.
+            </p>
+          )}
+
+          {tab === 'goals' && goals && <GoalsSection r={r} goals={goals} />}
+
+          {tab === 'battle' && (
+            <>
+              <section className="space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-md bg-muted/30 px-3 py-2">
+                    <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Best battle pet</div>
+                    <div className="text-sm font-medium">
+                      {b.bestPet ? <PetLabel species={b.bestPet.species} level={b.bestPet.level} tier={b.bestPet.tier} evolution={b.bestPet.evolution} /> : 'No known pets'}
+                    </div>
+                    {swapPet && <div className="text-[11px] text-amber-500">Equipped: {r.equipped_pet!.species} L{r.equipped_pet!.level}, swap before the assault</div>}
+                  </div>
+                  <div className="rounded-md bg-muted/30 px-3 py-2">
+                    <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Gear on /combat</div>
+                    <div className={`text-sm font-medium ${b.gearSet ? '' : 'text-amber-500'}`}>{b.gearSet ? 'Set' : 'Not set yet'}</div>
+                  </div>
+                </div>
+
+                {b.stats ? (
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    <Stat label="AP" value={b.stats.attackPower} />
+                    <Stat label="Prot" value={b.stats.protection} />
+                    <Stat label="Agi" value={b.stats.agility} />
+                    <Stat label="Acc" value={b.stats.accuracy} />
+                    <Stat label="Crit" value={`${b.stats.critChance}%`} />
+                    <Stat label="Crit dmg" value={`${b.stats.critDamage}%`} />
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">Set your gear once on /combat to see stats and hits here.</p>
+                )}
+
+                {b.computed && (
+                  <div className="rounded-lg border p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold">Hits per mob</h3>
+                      <HitsStrip r={r} wide />
+                    </div>
+                    <table className="w-full text-xs">
+                      <tbody>
+                        {b.enemies.map((e) => (
+                          <tr key={e.id} className="border-b last:border-0">
+                            <td className="py-1 pr-2">{e.name}</td>
+                            <td className="py-1 pr-2 text-muted-foreground tabular-nums">Lv {e.level}</td>
+                            <td className={`py-1 text-right font-semibold tabular-nums ${hitsClass(e.hits)}`}>{e.hits ?? '—'} hits</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    <p className="text-[11px] text-muted-foreground">
+                      {!b.canScale
+                        ? 'Enemy scaling opens at CL 80.'
+                        : b.scaleFixed
+                          ? `Below CL 100, scaling puts every mob at your own CL (Lv ${b.scaleMax}). At CL 100 you pick any level up to 150.`
+                          : b.max2HitLevel == null
+                            ? 'Once every mob here is 2 hits, this shows how far you can scale (up to Lv 150).'
+                            : null}
+                    </p>
+                  </div>
+                )}
+              </section>
+
+              <section className="rounded-lg border p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold flex items-center gap-1.5"><FlaskConical className="h-4 w-4" />Potions</h3>
+                  {b.loadout && <span className={b.loadoutSource === 'own' ? '' : 'opacity-60'}><PresetTag r={r} /> <SourceTag r={r} /></span>}
+                </div>
+                {b.loadoutPotions.length ? (
+                  <div className={`grid grid-cols-1 sm:grid-cols-2 gap-1.5 ${b.loadoutSource === 'own' ? '' : 'opacity-50 grayscale'}`}>
+                    {b.loadoutPotions.map((p) => (
+                      <div key={p.id} className="flex items-center gap-2 rounded-md border px-2 py-1">
+                        <PotionIcon p={p} className="h-7 w-7" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium truncate">{p.name}</div>
+                          <div className="text-[10px] text-muted-foreground">{SLOT_LABEL[p.slot]} · {p.effect}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-amber-500">No potion presets found.</p>
+                )}
+                {b.loadoutSource !== 'own' && (
+                  <>
+                    {isOwner ? <Reminders r={r} /> : (
+                      <p className="text-[11px] text-amber-500">
+                        No own loadout yet: measured with the {b.loadoutSource === 'provisional' ? `${b.loadout} preset a leader set` : 'Mid preset (default)'}.
+                      </p>
+                    )}
+                    {canLeaderEdit && (
+                      <label className="flex items-center gap-2 text-xs">
+                        <span className="text-muted-foreground shrink-0">Provisional preset</span>
+                        <select
+                          className="h-8 flex-1 rounded-md border bg-background px-2 text-xs"
+                          value={b.provisionalPreset ?? ''}
+                          disabled={!!busy}
+                          onChange={(e) => {
+                            const next = e.target.value || null;
+                            const label = next ? presets.find((p) => p.id === next)?.label ?? next : 'Mid (default)';
+                            if (window.confirm(`Use ${label} as ${r.ign}'s provisional potion loadout? It only applies until they save their own.`)) {
+                              patch({ provisional_preset: next }, 'provisional');
+                            }
+                          }}
+                        >
+                          <option value="">Mid (default)</option>
+                          {presets.filter((p) => p.id !== 'mid').map((p) => (
+                            <option key={p.id} value={p.id}>{p.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </>
+                )}
+              </section>
+
+              <GearSection r={r} canEdit={canLeaderEdit} onSaved={onChanged} />
+            </>
+          )}
+
+          {tab === 'hunting' && (
+            <>
+              <div className="grid grid-cols-3 gap-2">
+                <Stat label="Pet hunt power" value={r.hunting.squadPower.toLocaleString()} />
+                <Stat label="Hunting mastery" value={r.hunting_mastery ?? '—'} />
+                <Stat label="Pets hunting" value={`${Math.min(r.hunting.stableSize, r.hunting.eligibleCount)}/${r.hunting.stableSize}`} />
+              </div>
+
+              <section className="rounded-lg border p-3 space-y-2">
+                <h3 className="text-sm font-semibold flex items-center gap-1.5"><Target className="h-4 w-4" />Hunting bow</h3>
+                {canEdit ? (
+                  <select
+                    className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                    value={r.hunting.bow?.name ?? ''}
+                    disabled={!!busy}
+                    onChange={(e) => patch({ hunting_bow: e.target.value || null }, 'bow')}
+                  >
+                    <option value="">No hunting bow</option>
+                    {bows.map((bw) => (
+                      <option key={bw.name} value={bw.name}>
+                        {bw.name} · +{bw.huntEff}% · CL {bw.combatLevel} / DEX {bw.dexterity}{bw.blocker ? ` (${bw.blocker})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <p className="text-sm">{r.hunting.bow ? `${r.hunting.bow.name} · +${r.hunting.bow.huntEff}% hunt efficiency` : 'Not set'}</p>
+                )}
+              </section>
+
+              <section className="rounded-lg border p-3 space-y-2">
+                <h3 className="text-sm font-semibold flex items-center gap-1.5"><PawPrint className="h-4 w-4" />Pet stable</h3>
+                <p className="text-[11px] text-muted-foreground">
+                  {r.hunting.squadSize} hunt at once (pet mastery {r.pet_mastery ?? '?'}); squads hunt then sleep, so the best {r.hunting.stableSize} count (highlighted).
+                  Pets L{r.hunting.minPetLevel}+ can hunt at {zoneName ?? 'this location'}: {r.hunting.eligibleCount} of {r.pets.length}. {CITADEL_NOTE}
+                </p>
+                {r.hunting.unknownPets.length > 0 && (
+                  <p className="text-xs text-amber-500">Unknown pets (not counted): {r.hunting.unknownPets.join(', ')}. Super admin can add them in Admin → System → Pets.</p>
+                )}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-left text-muted-foreground border-b">
+                        <th className="py-1.5 pr-2 font-medium">Pet</th>
+                        <th className="py-1.5 pr-2 font-medium">Agility</th>
+                        <th className="py-1.5 pr-2 font-medium">MS</th>
+                        <th className="py-1.5 pr-2 font-medium">Stamina</th>
+                        <th className="py-1.5 font-medium">≈ Encounters</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {r.pets.map((p, i) => (
+                        <tr key={`${p.name}-${i}`} className={`border-b last:border-0 ${p.inSquad ? 'bg-crystal/10' : p.eligible ? 'opacity-70' : 'opacity-40'}`}>
+                          <td className="py-1.5 pr-2 whitespace-nowrap">
+                            <PetLabel species={p.species} level={p.level} tier={p.tier} evolution={p.evolution} />
+                            {p.name !== p.species && <span className="text-muted-foreground"> “{p.name}”</span>}
+                            {p.equipped && <Badge variant="outline" className="ml-1 text-[10px] py-0">equipped</Badge>}
+                            {!p.eligible && <span className="ml-1 text-[10px] text-amber-500">below L{r.hunting.minPetLevel}</span>}
+                          </td>
+                          <td className="py-1.5 pr-2 tabular-nums">{p.agility}</td>
+                          <td className="py-1.5 pr-2 tabular-nums">{p.moveSpeed}</td>
+                          <td className="py-1.5 pr-2 tabular-nums">{p.maxStamina}</td>
+                          <td className="py-1.5 tabular-nums font-medium">{p.citadelEncounters}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
+        </div>
       </div>
     </div>
+  );
+}
+
+/** In / Maybe / Out toggles for the next wave (click the active one again to clear). */
+function RsvpButtons({ r, disabled, onPick }: { r: RosterRow; disabled?: boolean; onPick: (o: 'in' | 'maybe' | 'out') => void }) {
+  const auto = !r.rsvp.answer && r.rsvp.effective === 'in';
+  return (
+    <span className="inline-flex rounded-md border p-0.5" title={auto ? 'Auto: counted in unless you say otherwise' : undefined}>
+      {(['in', 'maybe', 'out'] as const).map((o) => {
+        const on = r.rsvp.answer === o || (auto && o === 'in');
+        return (
+          <button
+            key={o}
+            type="button"
+            disabled={disabled}
+            onClick={(e) => { e.stopPropagation(); onPick(o); }}
+            className={`rounded px-2 py-0.5 text-[11px] ${on ? `${RSVP_STYLE[o]} ${auto && o === 'in' ? 'border-dashed' : ''}` : 'text-muted-foreground hover:text-foreground'} ${on ? 'border' : ''}`}
+          >
+            {o === 'in' ? (auto ? 'In (auto)' : 'In') : o === 'maybe' ? 'Maybe' : 'Out'}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
+/**
+ * One compact line per own character: status, the one thing to fix, wave answer.
+ * Replaces the stacked red/amber/join blocks; the full breakdown is in the drawer.
+ */
+function YouStrip({
+  rows, goals, isTracked, nextWave, onOpen, onPatch,
+}: { rows: RosterRow[]; goals: GoalSet; isTracked: boolean; nextWave: number | null; onOpen: (r: RosterRow) => void; onPatch: PatchFn }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const act = async (r: RosterRow, body: Record<string, unknown>) => {
+    setBusy(r.member_id);
+    setMsg(null);
+    const err = await onPatch(r.member_id, body);
+    setBusy(null);
+    if (err) setMsg(`${r.ign}: ${err}`);
+  };
+  if (!rows.length) return null;
+  return (
+    <Card>
+      <CardHeader className="py-2.5 px-4">
+        <CardTitle className="text-sm flex items-center justify-between gap-2">
+          <span>Your characters</span>
+          {!isTracked && <span className="text-[11px] font-normal text-muted-foreground">Status is measured at the guild&apos;s assault zone</span>}
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="px-2 pb-2 pt-0">
+        {msg && <p className="px-2 pb-1 text-xs text-red-500">{msg}</p>}
+        <div className="divide-y">
+          {rows.map((r) => {
+            const results = evaluateGoals(r, goals);
+            const missing = prerequisites(r).filter((p) => !p.ok);
+            const below = belowMinimum(r, results).filter((x) => x.measured);
+            const ok = !missing.length && !below.length;
+            const out = r.participation === 'none';
+            const potionNudge = reminders(r).length > 0;
+            const label = (id: string) => TRACKS.find((t) => t.id === id)?.label ?? id;
+            let status: React.ReactNode = null;
+            if (isTracked) {
+              if (out && ok) status = <span className="inline-flex items-center gap-1 text-crystal"><Sparkles className="h-3.5 w-3.5" />Meets the minimum, can join</span>;
+              else if (out) status = <span className="text-muted-foreground">Not assaulting{below.length ? ` · below Bronze: ${below.map((x) => label(x.id)).join(', ')}` : ''}</span>;
+              else if (missing.length) status = <span className="inline-flex items-center gap-1 text-red-400"><AlertTriangle className="h-3.5 w-3.5" />Set up: {missing.map((p) => p.label).join(', ')}</span>;
+              else if (below.length) status = <span className="inline-flex items-center gap-1 text-amber-500"><AlertTriangle className="h-3.5 w-3.5" />Below Bronze: {below.map((x) => label(x.id)).join(', ')}</span>;
+              else status = <span className="inline-flex items-center gap-1 text-emerald-500"><ShieldCheck className="h-3.5 w-3.5" />Ready</span>;
+            }
+            const fixHref = missing.length ? (missing[0].id === 'gear' ? '/combat' : '/setup') : null;
+            return (
+              <div key={r.member_id} className="flex items-center gap-3 px-2 py-2 flex-wrap cursor-pointer rounded hover:bg-muted/40" onClick={() => onOpen(r)}>
+                <div className="flex items-center gap-2 min-w-[10rem]">
+                  {r.image_url && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={r.image_url} alt="" className="h-7 w-7 rounded object-cover" />
+                  )}
+                  <div>
+                    <div className="text-sm font-medium leading-tight">{r.ign}</div>
+                    <div className="text-[11px] text-muted-foreground">CL {r.combat_level ?? '?'} · {PARTICIPATION_LABEL[r.participation]}</div>
+                  </div>
+                </div>
+                <div className="flex-1 min-w-[12rem] text-xs flex items-center gap-2 flex-wrap">
+                  {status}
+                  {isTracked && fixHref && !out && (
+                    <Link href={fixHref} onClick={(e) => e.stopPropagation()} className="rounded border border-red-400/50 px-2 py-0.5 text-[11px] text-red-300 hover:bg-red-500/20">Fix</Link>
+                  )}
+                  {!out && potionNudge && (
+                    <Link href="/assault/potions" onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 rounded border border-amber-500/50 px-2 py-0.5 text-[11px] text-amber-400 hover:bg-amber-500/10" title="No own potion loadout yet: measured on a default preset">
+                      <FlaskConical className="h-3 w-3" />Pick potions
+                    </Link>
+                  )}
+                  {isTracked && out && ok && (
+                    <button
+                      type="button"
+                      disabled={busy === r.member_id}
+                      onClick={(e) => { e.stopPropagation(); act(r, { participation: 'opt_in' }); }}
+                      className="rounded border border-crystal/50 px-2 py-0.5 text-[11px] text-crystal hover:bg-crystal/10"
+                      title={PARTICIPATION_HINT.opt_in}
+                    >
+                      Join (opt-in)
+                    </button>
+                  )}
+                </div>
+                {nextWave && (
+                  <RsvpButtons r={r} disabled={busy === r.member_id} onPick={(o) => act(r, { rsvp: r.rsvp.answer === o ? null : o })} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -740,53 +852,6 @@ function OutsidersTable({
   );
 }
 
-/** Own not-assaulting character that already meets the minimum: ask if they want to join. */
-function JoinPrompt({ r, nextWave, onPatch }: { r: RosterRow; nextWave: number | null; onPatch: PatchFn }) {
-  const dismissKey = `roster-join-dismissed:${r.member_id}`;
-  const [hidden, setHidden] = useState(() => {
-    try { return typeof window !== 'undefined' && window.localStorage.getItem(dismissKey) === '1'; } catch { return false; }
-  });
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  if (hidden) return null;
-  const act = async (body: Record<string, unknown>) => {
-    setBusy(true);
-    setMsg(null);
-    const err = await onPatch(r.member_id, body);
-    setBusy(false);
-    if (err) setMsg(err);
-  };
-  return (
-    <div className="rounded-md border border-crystal/50 bg-crystal/5 p-2.5 space-y-2">
-      <div className="flex items-center gap-1.5 text-sm font-semibold text-crystal">
-        <Sparkles className="h-4 w-4" /><b>{r.ign}</b> meets the assault minimum. Want to join?
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Pick how you join. You can change it any time here or answer single waves with the buttons on the pinned roster board in Discord.
-      </p>
-      <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" className="h-7 text-xs" disabled={busy} onClick={() => act({ participation: 'opt_in' })} title={PARTICIPATION_HINT.opt_in}>Join as opt-in</Button>
-        <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => act({ participation: 'auto' })} title={PARTICIPATION_HINT.auto}>Join as auto</Button>
-        {nextWave && r.rsvp.answer !== 'in' && (
-          <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => act({ rsvp: 'in' })}>Just the next wave</Button>
-        )}
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-7 text-xs"
-          onClick={() => {
-            try { window.localStorage.setItem(dismissKey, '1'); } catch { /* private mode */ }
-            setHidden(true);
-          }}
-        >
-          Not now
-        </Button>
-      </div>
-      {msg && <p className="text-xs text-red-500">{msg}</p>}
-    </div>
-  );
-}
-
 export default function AssaultRosterPage() {
   const [guildId, setGuildId] = useState<string | null>(null);
   const [zoneId, setZoneId] = useState<number | null>(null);
@@ -850,10 +915,6 @@ export default function AssaultRosterPage() {
   }
 
   const n = active.length || 1;
-  const myAttention = active.filter((r) => data.mine.includes(r.member_id) && !meetsMinimum(r, evaluateGoals(r, data.goals)));
-  // Own characters measured on a provisional/default loadout that are otherwise fine (the red block already shows it).
-  const myPotionReminders = active.filter((r) => data.mine.includes(r.member_id) && r.battle.loadoutSource !== 'own' && !myAttention.includes(r));
-  const myJoinable = others.filter((r) => data.mine.includes(r.member_id) && meetsMinimum(r, evaluateGoals(r, data.goals)));
   const onPatch: PatchFn = async (memberId, body) => {
     const err = await patchRoster(memberId, body);
     if (!err) load(data.guild.id, zoneId);
@@ -923,15 +984,14 @@ export default function AssaultRosterPage() {
       </div>
       {refreshing && <p className="text-sm text-muted-foreground">{refreshing}</p>}
 
-      {/* Your own characters that still need setup or are below the minimum: impossible to miss. */}
-      {roster.zone.isTracked &&
-        myAttention.map((r) => (
-          <div key={r.member_id} className="cursor-pointer" onClick={() => setOpen(r.member_id)}>
-            <SetupEligibility r={r} goals={data.goals} showName />
-          </div>
-        ))}
-      {myPotionReminders.map((r) => <Reminders key={r.member_id} r={r} showName />)}
-      {roster.zone.isTracked && myJoinable.map((r) => <JoinPrompt key={r.member_id} r={r} nextWave={roster.nextWave?.unix ?? null} onPatch={onPatch} />)}
+      <YouStrip
+        rows={[...active, ...others].filter((r) => data.mine.includes(r.member_id))}
+        goals={data.goals}
+        isTracked={roster.zone.isTracked}
+        nextWave={roster.nextWave?.unix ?? null}
+        onOpen={(r) => setOpen(r.member_id)}
+        onPatch={onPatch}
+      />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
         <Tile

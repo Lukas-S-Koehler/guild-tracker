@@ -287,7 +287,14 @@ export function refreshRosterBoardSoon(guildId: string) {
 function memberEmbed(r: RosterRow, roster: Roster, goals: GoalSet) {
   const results = evaluateGoals(r, goals);
   const b = r.battle;
-  const hits = b.computed ? `${b.enemies.map((e) => HIT_EMOJI(e.hits)).join('')} ${b.dist.map((d) => `${d.count}×${d.hits}`).join(' · ')}` : 'set gear on /combat';
+  const hitsNote = !b.computed
+    ? ''
+    : b.worstHits != null && b.worstHits <= 2
+      ? 'all 2 hits'
+      : b.apFor2Hits != null && b.stats
+        ? `+${(b.apFor2Hits - b.stats.attackPower).toLocaleString('en-US')} AP → all 2 hits`
+        : '';
+  const hits = b.computed ? `${b.enemies.map((e) => HIT_EMOJI(e.hits)).join('')} ${hitsNote}`.trim() : 'set gear on /combat';
   const move = r.moves[0];
   const missing = prerequisites(r).filter((p) => !p.ok);
   const soft = reminders(r);

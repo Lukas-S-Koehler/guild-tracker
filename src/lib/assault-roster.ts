@@ -16,7 +16,7 @@ import {
   applyBuffs, buildCharacterStats, slayerByEnemy, NO_BUFFS, ZERO_STATS,
   type ApiEffect, type BuffState, type GearItem, type GearSelection, type StatLevels,
 } from '@/lib/combat/character-stats';
-import { matchup, estimateHP, HP_TARGETS, type FighterStats } from '@/lib/combat/formulas';
+import { matchup, estimateHP, HP_TARGETS, calcHitChance, findAPForHits, type FighterStats } from '@/lib/combat/formulas';
 import { MAX_LOCATION_ID } from '@/lib/assault-plan';
 import { RECOMMENDED_PRESET_ID } from '@/lib/potion-rules';
 import { battleTier, mergeGoals, type GoalSet } from '@/lib/roster-goals';
@@ -151,6 +151,9 @@ export interface RosterRow {
     scaleFixed: boolean;
     /** Highest scaled level where EVERY zone enemy still dies in 2 hits; null if not all 2 hits at base. */
     max2HitLevel: number | null;
+    /** Total attack power that would put EVERY zone enemy (base level) at 2 hits with the current
+     *  accuracy/crit; null when not computed or already all 2 hits. */
+    apFor2Hits: number | null;
     /** Best battle species per buyable quality (Epic, Legendary) at L100 for this character, best first:
      *  fewest hits, then 2-hit scaling level (CL 100+), then most damage, then least damage taken. */
     bestSpecies: Record<'Epic' | 'Legendary', string[]>;
@@ -686,6 +689,17 @@ export function buildRosterRow(r: RosterSnapshot, ctx: RosterRowContext): Roster
   for (const e of enemyHits) if (e.hits != null) distMap.set(e.hits, (distMap.get(e.hits) ?? 0) + 1);
   const dist = Array.from(distMap.entries()).sort((a, b) => a[0] - b[0]).map(([hits, count]) => ({ hits, count }));
   const worstHits = enemyHits.length ? Math.max(...enemyHits.map((e) => e.hits ?? 99)) : null;
+  let apFor2Hits: number | null = null;
+  if (computed && worstHits != null && worstHits > 2) {
+    let need = fighter.attackPower;
+    for (const e of zoneEnemies) {
+      const L = Math.max(1, Math.round(e.level));
+      const hc = calcHitChance(fighter.accuracy, L);
+      if (hc <= 0) { need = -1; break; }
+      need = Math.max(need, findAPForHits(2, e.health, hc, fighter.critChance, fighter.critDamage, L, fighter.damageFlat, slayer[e.id] ?? 0, fighter.attackPower));
+    }
+    apFor2Hits = need > fighter.attackPower ? need : null;
+  }
 
   // Cheapest single gear swap (bought at tier 1) that reaches the next battle tier.
   let upgrade: RosterRow['battle']['upgrade'] = null;
@@ -806,6 +820,7 @@ export function buildRosterRow(r: RosterSnapshot, ctx: RosterRowContext): Roster
       scaleMax: scale.max,
       scaleFixed: scale.fixed,
       max2HitLevel: curMax2,
+      apFor2Hits,
       bestSpecies,
       speciesOptions,
       upgrade,

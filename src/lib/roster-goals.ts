@@ -290,6 +290,22 @@ export function trackWeight(id: TrackId, results: TrackResult[]): number {
   return w;
 }
 
+/**
+ * Assault readiness 0..100: every element's tier (plus progress towards the next one),
+ * weighted by importance (trackWeight). Not measured = 0. Used to rank the roster.
+ */
+export function readinessScore(results: TrackResult[]): number {
+  let got = 0;
+  let max = 0;
+  for (const x of results) {
+    const w = trackWeight(x.id, results);
+    const step = x.measured ? Math.min(5, x.tier + (x.next != null ? x.progress : 0)) : 0;
+    got += w * step;
+    max += w * 5;
+  }
+  return max ? Math.round((got / max) * 1000) / 10 : 0;
+}
+
 /** Bronze is the minimum: every non-bonus element at Bronze or better (and all prerequisites set). */
 /**
  * Elements below Bronze that block the minimum. Bonus elements never block, and potions don't
