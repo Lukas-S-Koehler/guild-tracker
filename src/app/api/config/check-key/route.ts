@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
     .eq('guild_id', auth.guildId)
     .maybeSingle();
 
-  const typed = typeof body.api_key === 'string' ? body.api_key.trim() : '';
+  const typed = typeof body.api_key === 'string' ? body.api_key.replace(/\s+/g, '') : '';
   const key = typed || cfg?.api_key;
   if (!key || key === 'placeholder') return NextResponse.json({ ok: false, reason: 'No key saved for this guild yet.' });
 

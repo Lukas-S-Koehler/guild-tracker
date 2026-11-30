@@ -115,6 +115,7 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAc
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [keyCheck, setKeyCheck] = useState<{ ok: boolean; text: string } | null>(null);
   const [checkingKey, setCheckingKey] = useState(false);
+  const [keyHint, setKeyHint] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -127,8 +128,9 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAc
         if (configRes.ok) {
           const data = await configRes.json();
           setSavedAt(data.updated_at ?? null);
+          setKeyHint(data.api_key_hint ?? null);
           setSettings({
-            api_key: data.api_key || '',
+            api_key: '',
             donation_requirement: data.donation_requirement ?? 5000,
             active_buildings: data.settings?.active_buildings || [],
             requirement_period: data.settings?.requirement_period ?? 'daily',
@@ -184,7 +186,7 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAc
         api.post('/api/config', {
           guild_name: guildName,
           guild_id: guildId,
-          api_key: settings.api_key || 'placeholder',
+          api_key: settings.api_key.replace(/\s+/g, ''), // empty = keep the saved key
           donation_requirement: settings.donation_requirement,
           // Merged server-side into the existing settings, so keys not sent here are kept.
           settings: {
@@ -204,6 +206,8 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAc
       if (!configRes.ok) throw new Error(configData.error || 'Failed to save config');
       if (!metaRes.ok) throw new Error((await metaRes.json()).error || 'Failed to save guild meta');
       if (configData.updated_at) setSavedAt(configData.updated_at);
+      setKeyHint(configData.api_key_hint ?? null);
+      set('api_key', '');
       showMsg('success', configData.key_owner ? `Settings saved. New key checked: character ${configData.key_owner}.` : 'Settings saved');
       onSaved();
     } catch (err) {
@@ -346,13 +350,45 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAc
 
         {isLeaderOfThisGuild && (
           <Section title="IdleMMO API key" desc="Used for the daily activity fetch, member sync and the guild hall post. Leader only.">
-            <Input type="password" value={settings.api_key} onChange={(e) => { set('api_key', e.target.value); setKeyCheck(null); }} placeholder="Enter API key..." />
+            {/* Plain text field, empty by default: a prefilled password field let phones autofill a
+                saved password or append the paste to the hidden old key, so new keys never took. */}
+            <div className="flex gap-2">
+              <Input
+                type="text"
+                name="idlemmo-api-key"
+                value={settings.api_key}
+                onChange={(e) => { set('api_key', e.target.value); setKeyCheck(null); }}
+                placeholder={keyHint ? `Saved key ${keyHint}. Paste a new one to replace it` : 'Paste API key...'}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                data-1p-ignore
+                data-lpignore="true"
+                data-form-type="other"
+                className="font-mono text-xs"
+              />
+              <Button
+                  size="sm"
+                  variant="outline"
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const t = (await navigator.clipboard.readText()).replace(/\s+/g, '');
+                      if (t) { set('api_key', t); setKeyCheck(null); }
+                    } catch { /* no clipboard access: long-press paste still works */ }
+                  }}
+                >
+                  Paste
+                </Button>
+            </div>
             <p className="text-xs text-muted-foreground">
+              {keyHint ? <>Leave empty to keep the saved key ({keyHint}). </> : null}
               Create the key in IdleMMO while playing the guild leader or an officer of this guild.
               {savedAt && <> Settings last saved {new Date(savedAt).toLocaleString()}.</>}
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={handleCheckKey} disabled={checkingKey || !settings.api_key}>
+              <Button size="sm" variant="outline" onClick={handleCheckKey} disabled={checkingKey || (!settings.api_key && !keyHint)}>
                 {checkingKey ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Check className="h-3 w-3 mr-1" />}
                 Test key
               </Button>
