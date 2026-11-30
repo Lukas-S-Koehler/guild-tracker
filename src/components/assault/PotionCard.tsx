@@ -42,7 +42,7 @@ export function PotionCard({ potion, kind, selected, disabled, disabledReason, o
         .filter(Boolean)
         .join(' · ')
     : xp
-      ? `+${xp.xp_value || xp.effect_value}% ${xp.category === 'battle_xp' ? 'Battle XP' : 'Combat XP'}${xp.efficiency_value ? ` · +${xp.efficiency_value}% hunting efficiency` : ''}`
+      ? `+${xp.xp_value || xp.effect_value}% ${xp.category === 'battle_xp' ? 'Battle XP' : 'Combat XP'}${xp.category === 'battle_xp' && xp.efficiency_value ? ` · +${xp.efficiency_value}% hunting efficiency` : ''}`
       : '';
 
   return (

@@ -18,10 +18,12 @@ import {
   Trophy,
   Crown,
   Clock,
+  AlertTriangle,
+  Gauge,
 } from 'lucide-react';
-import { HITS_TO_KILL, FIVE_PS, GEAR_LINK, TERRITORY_BOOSTS as SHARED_TERRITORY, EXP_REWARDS as SHARED_EXP, KILL_REWARDS as SHARED_KILL } from '@/lib/assault-plan-static';
+import { GearGuide } from '@/components/assault/GearGuide';
+import { HITS_TO_KILL, FIVE_PS, TERRITORY_BOOSTS as SHARED_TERRITORY, EXP_REWARDS as SHARED_EXP, KILL_REWARDS as SHARED_KILL } from '@/lib/assault-plan-static';
 
-const DEFAULT_ZONE = 'Isle of Whispers';
 const SHARD_ICON = 'https://cdn.idle-mmo.com/cdn-cgi/image/width=20,height=20,format=auto/uploaded/skins/01JVYWCX6QE35GBJQ9TV02G033.png';
 
 interface PlanEnemy {
@@ -47,6 +49,18 @@ const RANK_TONES: Record<string, string> = {
   '2nd': 'text-slate-400',
   '3rd': 'text-amber-700',
 };
+const COMMON_MISTAKES: { title: string; fix: string }[] = [
+  { title: 'Buying armor before your weapon 2-hits the zone.', fix: 'AP comes from the weapon. Get the hits first, then armor for accuracy and protection.' },
+  { title: 'Chasing AP past 2 hits.', fix: 'It can’t make kills faster than 3s. Spend on accuracy, protection or potions instead.' },
+  { title: 'Upgrading Mythic gear below BiS 2.', fix: 'You’ll replace it, and the Dragon Soulstones are gone. Upgrade legendaries or the top-two Mythics only.' },
+  { title: 'Buying a sword or daggers when a bow would do.', fix: 'A bow is also your hunting bow (+hunt efficiency), so one purchase covers both jobs.' },
+  { title: 'Fighting with your hunting pet equipped.', fix: 'Switch to your best battle pet and pat it before launch.' },
+  { title: 'Ignoring hit chance.', fix: 'Every miss is a wasted swing. Below ~75% you need far more AP for the same hits.' },
+  { title: 'Scaling enemies up before 2-hitting them at base level.', fix: 'More EXP per kill only pays if the kill speed holds.' },
+  { title: 'Stacking two potions with the same effect.', fix: 'POTG + Strike Essence both give Battle XP: only one counts.' },
+  { title: 'Arriving with a thin stockpile.', fix: 'Hunt 4,000–10,000+ mobs (+10–20% for flees). Out of mobs = out of the assault.' },
+];
+
 const toneFor = (place: string) => RANK_TONES[place] ?? 'text-muted-foreground';
 const TERRITORY_BOOSTS = SHARED_TERRITORY.map((b) => ({ ...b, tone: toneFor(b.place) }));
 const EXP_REWARDS = SHARED_EXP;
@@ -74,7 +88,8 @@ function RankBadge({ place, tone }: { place: string; tone?: string }) {
 
 export default function AssaultGuidePage() {
   const [zones, setZones] = useState<string[]>([]);
-  const [selectedZone, setSelectedZone] = useState<string>(DEFAULT_ZONE);
+  // null until the gear guide resolves the active assault zone.
+  const [selectedZone, setSelectedZone] = useState<string | null>(null);
   const [plan, setPlan] = useState<ZonePlanResponse | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -117,7 +132,7 @@ export default function AssaultGuidePage() {
               <Swords className="h-6 w-6 text-primary" />
               Assault Guide
             </h1>
-            <p className="text-sm text-muted-foreground">Everything you need to plan, launch, and win conquests.</p>
+            <p className="text-sm text-muted-foreground">How assaults work, what to buy, and the mistakes that cost kills.</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -130,6 +145,106 @@ export default function AssaultGuidePage() {
         </div>
       </div>
 
+      {/* Zone picker: drives the gear numbers and the zone plan */}
+      <div className="flex items-center gap-3 flex-wrap rounded-lg border bg-muted/30 px-3 py-2">
+        <Map className="h-4 w-4 text-primary" />
+        <span className="text-sm font-medium">Zone</span>
+        <Select value={selectedZone ?? undefined} onValueChange={setSelectedZone}>
+          <SelectTrigger className="w-[260px] bg-background">
+            <SelectValue placeholder="Loading active zone…" />
+          </SelectTrigger>
+          <SelectContent>
+            {zones.map((z) => (
+              <SelectItem key={z} value={z}>
+                {z}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <span className="text-xs text-muted-foreground">Gear numbers and kill priority below follow this zone.</span>
+      </div>
+
+      {/* Primer */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Gauge className="h-5 w-5 text-primary" />
+            Assaults in one minute
+          </CardTitle>
+          <CardDescription>Everything else on this page follows from these three facts.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="rounded-lg border bg-muted/30 px-3 py-2">
+              <div className="font-semibold">Kills are the score</div>
+              <div className="text-xs text-muted-foreground mt-0.5">Every kill in the zone adds conquest EXP for the guild. More kills per hour = higher rank = better territory boosts.</div>
+            </div>
+            <div className="rounded-lg border bg-muted/30 px-3 py-2">
+              <div className="font-semibold">2 hits is the ceiling</div>
+              <div className="text-xs text-muted-foreground mt-0.5">A kill never takes less than 3s. 2 hits gets you there; extra AP after that changes nothing.</div>
+            </div>
+            <div className="rounded-lg border bg-muted/30 px-3 py-2">
+              <div className="font-semibold">Hunting feeds the battle</div>
+              <div className="text-xs text-muted-foreground mt-0.5">You fight the mobs you hunted beforehand. No stockpile, no kills, however good your gear is.</div>
+            </div>
+          </div>
+          <div className="rounded-lg border overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-muted-foreground text-xs">
+                <tr>
+                  <th className="text-left px-3 py-2">Hits to kill</th>
+                  <th className="text-left px-3 py-2">Time / kill</th>
+                  <th className="text-left px-3 py-2">Kills / 9h window</th>
+                  <th className="text-left px-3 py-2">vs 2 hits</th>
+                </tr>
+              </thead>
+              <tbody>
+                {HITS_TO_KILL.map((h) => {
+                  const base = Number(HITS_TO_KILL[0].kills.replace(/,/g, ''));
+                  const pct = Math.round((Number(h.kills.replace(/,/g, '')) / base) * 100);
+                  return (
+                    <tr key={h.hits} className={`border-t ${h.hits === 2 ? 'bg-green-500/5' : ''}`}>
+                      <td className="px-3 py-1.5 font-mono">{h.hits}</td>
+                      <td className="px-3 py-1.5">{h.time}</td>
+                      <td className="px-3 py-1.5 font-mono tabular-nums">{h.kills}</td>
+                      <td className={`px-3 py-1.5 font-mono tabular-nums ${h.hits === 2 ? 'text-green-500' : 'text-amber-500'}`}>
+                        {h.hits === 2 ? 'max' : `−${100 - pct}%`}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+
+      <GearGuide zone={selectedZone} onZoneResolved={setSelectedZone} />
+
+      {/* Common mistakes */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <AlertTriangle className="h-5 w-5 text-amber-500" />
+            Common mistakes
+          </CardTitle>
+          <CardDescription>Each of these costs kills or gold. Most are free to fix.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ul className="space-y-2 text-sm">
+            {COMMON_MISTAKES.map((m) => (
+              <li key={m.title} className="flex gap-2">
+                <span className="text-amber-500 font-bold flex-shrink-0">✗</span>
+                <span>
+                  <span className="font-medium">{m.title}</span>
+                  <span className="text-muted-foreground"> {m.fix}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+
       {/* Zone plan */}
       <Card>
         <CardHeader>
@@ -137,22 +252,10 @@ export default function AssaultGuidePage() {
             <div>
               <CardTitle className="flex items-center gap-2">
                 <Map className="h-5 w-5 text-primary" />
-                Zone Plan
+                Kill priority
               </CardTitle>
-              <CardDescription>Kill priority by live gold/hr. Prices sync daily.</CardDescription>
+              <CardDescription>Mobs in {selectedZone ?? 'this zone'} by live gold/hr. Prices sync daily.</CardDescription>
             </div>
-            <Select value={selectedZone} onValueChange={setSelectedZone}>
-              <SelectTrigger className="w-[260px]">
-                <SelectValue placeholder="Pick a zone" />
-              </SelectTrigger>
-              <SelectContent>
-                {zones.map((z) => (
-                  <SelectItem key={z} value={z}>
-                    {z}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
           </div>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
@@ -232,104 +335,46 @@ export default function AssaultGuidePage() {
             <FlaskConical className="h-5 w-5 text-primary" />
             Potions
           </CardTitle>
-          <CardDescription>4 slots: Battle XP · Combat XP · Attack · Protection. One potion per slot.</CardDescription>
+          <CardDescription>4 slots: Battle XP · Combat XP · Attack · Protection. XP potions matter most; stat potions only matter if they change your hits.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div className="rounded-lg border p-3">
               <div className="font-semibold text-primary mb-1">Battle XP</div>
               <div className="text-muted-foreground text-xs">
-                POTG (free from campaign/dailies), Dragonblood Tonic, Vortex Brew, Battle Potion, Strike Essence.
+                POTG +90% (often free from campaign/dailies) is by far the biggest boost. Then Dragonblood +21%, Strike Essence +17%, Vortex Brew +14%, Battle Potion +10%.
               </div>
             </div>
             <div className="rounded-lg border p-3">
               <div className="font-semibold text-primary mb-1">Combat XP</div>
               <div className="text-muted-foreground text-xs">
-                Wraithbane Essence, Dungeon Master&apos;s Tonic, Dungeon Potion. Sun&apos;s Light if burning gold.
+                Sun&apos;s Light +50% (whales), Wraithbane +20%, Dungeon Master&apos;s Tonic +12%, Dungeon Potion +7%.
               </div>
             </div>
             <div className="rounded-lg border p-3">
               <div className="font-semibold text-primary mb-1">Attack</div>
               <div className="text-muted-foreground text-xs">
-                Frenzy, Bladeburst, Dragon&apos;s Essence. Pair with Bulwark Brew.
+                Frenzy +15%, Bladeburst +10%, Dragon&apos;s Essence +50% (whales, only if it changes your hits).
               </div>
             </div>
             <div className="rounded-lg border p-3">
               <div className="font-semibold text-primary mb-1">Protection</div>
               <div className="text-muted-foreground text-xs">
-                Shieldbearer&apos;s Infusion, Bulwark Brew, Guardian&apos;s Soul.
+                Shieldbearer&apos;s Infusion +15%, Bulwark Brew +10%, Guardian&apos;s Soul +50%.
               </div>
             </div>
             <div className="rounded-lg border p-3 sm:col-span-2 bg-muted/30">
               <div className="font-semibold mb-1">Combo (fills attack + protection)</div>
-              <div className="text-muted-foreground text-xs">Thunderfury Brew, Cosmic Tear, Phoenix Ashes.</div>
+              <div className="text-muted-foreground text-xs">Thunderfury Brew (+20% AP / +10% Prot) is usually the right pick. Cosmic Tear, Phoenix Ashes.</div>
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
             Can&apos;t stack two potions of the same type — Strike Essence + POTG both give Battle XP so only one applies.
-            Hunting-efficiency potions (Wraithbane, Strike Essence, Dungeon Potion, Dungeon Master&apos;s Tonic) don&apos;t stack either, even across slots — pick one.
+            A Battle XP and a Combat XP potion always work together (e.g. Strike Essence + Wraithbane).
           </p>
           <Link href="/assault/potions" className="inline-flex items-center gap-1 text-primary hover:underline text-sm">
             Open Potion Planner <ExternalLink className="h-3 w-3" />
           </Link>
-        </CardContent>
-      </Card>
-
-      {/* Hits to kill */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Target className="h-5 w-5 text-primary" />
-            Hits-to-Kill Reference
-          </CardTitle>
-          <CardDescription>Target 2–3 hits for max throughput.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="rounded-lg border overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/50 text-muted-foreground text-xs">
-                <tr>
-                  <th className="text-left px-3 py-2">Hits</th>
-                  <th className="text-left px-3 py-2">Time / Kill</th>
-                  <th className="text-left px-3 py-2">Kills / 9h Window</th>
-                </tr>
-              </thead>
-              <tbody>
-                {HITS_TO_KILL.map((h) => (
-                  <tr key={h.hits} className="border-t">
-                    <td className="px-3 py-1.5 font-mono">{h.hits}</td>
-                    <td className="px-3 py-1.5">{h.time}</td>
-                    <td className="px-3 py-1.5 font-mono tabular-nums">{h.kills}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Gear */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Shield className="h-5 w-5 text-primary" />
-            Gear
-          </CardTitle>
-          <CardDescription>BiS3+ legendary recommended for Isle of Whispers.</CardDescription>
-        </CardHeader>
-        <CardContent className="text-sm space-y-2">
-          <p>Reference gear tiers and upgrades on the external tracker:</p>
-          <a
-            href={GEAR_LINK}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-primary hover:underline"
-          >
-            dungeon-tracker-seven.vercel.app/gear <ExternalLink className="h-3 w-3" />
-          </a>
-          <p className="text-muted-foreground text-xs">
-            Below Lv 70 just buy market gear. From Lv 90+ mythic gear & upgrade stones get expensive.
-          </p>
         </CardContent>
       </Card>
 

@@ -43,14 +43,18 @@ export interface XpPotion {
 }
 
 /** XP potions sharing an effect can't be active together even across slots — the game
- *  won't stack them. Currently: hunting efficiency (Wraithbane, Strike Essence, Dungeon Potion,
- *  Dungeon Master's Tonic, …). Returns the shared effect's label, or null. */
+ *  won't stack them. Efficiency comes in two kinds: Battle XP potions give HUNT efficiency
+ *  (Strike Essence, Vortex Brew, Dragonblood Tonic, Battle Potion), Combat XP potions give
+ *  DUNGEON efficiency (Wraithbane, Dungeon Master's Tonic, Dungeon Potion). Only the same kind
+ *  clashes (user-confirmed: Strike + Wraithbane stack). Returns the shared effect's label, or null. */
 export function sharedXpEffect(
-  a: Pick<XpPotion, 'id' | 'efficiency_value'>,
-  b: Pick<XpPotion, 'id' | 'efficiency_value'>,
+  a: Pick<XpPotion, 'id' | 'efficiency_value' | 'category'>,
+  b: Pick<XpPotion, 'id' | 'efficiency_value' | 'category'>,
 ): string | null {
-  if (a.id === b.id) return null;
-  if ((a.efficiency_value ?? 0) > 0 && (b.efficiency_value ?? 0) > 0) return 'hunting efficiency';
+  if (a.id === b.id || a.category !== b.category) return null;
+  if ((a.efficiency_value ?? 0) > 0 && (b.efficiency_value ?? 0) > 0) {
+    return a.category === 'battle_xp' ? 'hunting efficiency' : 'dungeon efficiency';
+  }
   return null;
 }
 

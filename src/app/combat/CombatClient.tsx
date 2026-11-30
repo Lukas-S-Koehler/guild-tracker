@@ -1264,7 +1264,7 @@ const XP_ROWS = [
 
 /** Short effect label for an XP potion chip (values filled in over time). */
 const xpEffect = (p: XpPotionRow) =>
-  [(p.xp_value || p.effect_value) > 0 && `+${p.xp_value || p.effect_value}% XP`, p.efficiency_value > 0 && `+${p.efficiency_value}% eff`]
+  [(p.xp_value || p.effect_value) > 0 && `+${p.xp_value || p.effect_value}% XP`, p.category === 'battle_xp' && p.efficiency_value > 0 && `+${p.efficiency_value}% hunt eff`]
     .filter(Boolean)
     .join(' · ');
 
@@ -1478,14 +1478,13 @@ function BuffsCard({
                     <span className="text-muted-foreground">None</span>
                   </PotionChip>
                   {r.items.map((p) => {
-                    const clash = xpPicked.find((o) => o.category !== p.category && o.efficiency_value > 0 && p.efficiency_value > 0);
+                    // One per slot; hunt (Battle XP) and dungeon (Combat XP) efficiency stack, so no cross-slot clash.
                     return (
                       <PotionChip
                         key={p.id}
                         on={xpIds.includes(p.id)}
-                        dim={!!clash}
                         onClick={() => setXpIds(toggleXp(xpIds, p, xpById))}
-                        title={`${p.name}${p.description ? ` · ${p.description}` : ''}${p.duration_minutes ? ` · ${p.duration_minutes} min` : ''}${clash ? ` · replaces ${clash.name} (both hunting efficiency)` : ''}`}
+                        title={`${p.name}${p.description ? ` · ${p.description}` : ''}${p.duration_minutes ? ` · ${p.duration_minutes} min` : ''}`}
                       >
                         <PotionIcon p={p} className="h-4 w-4" />
                         <span>{p.name}</span>
@@ -1509,18 +1508,30 @@ function BuffsCard({
             'No potions.'
           )}
           {xpPicked.length > 0 && <> · XP: <b className="text-foreground">{xpPicked.map((p) => p.name).join(' + ')}</b></>}
-          {assaulter && pickedIds != null && (picked.length > 0 || xpPicked.length > 0) && !matchesSaved && (
-            <button
-              type="button"
+        </div>
+        {assaulter && pickedIds != null && (picked.length > 0 || xpPicked.length > 0) && !matchesSaved && (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 ${
+              myLoadout ? 'border-primary/40 bg-primary/5' : 'border-amber-500/50 bg-amber-500/10'
+            }`}
+          >
+            <span className="text-xs">
+              {myLoadout ? (
+                <>These potions aren&apos;t saved. Your assault loadout is still <b>{myLoadout.name}</b>.</>
+              ) : (
+                <><b className="text-amber-500">No assault loadout saved.</b> The roster, Discord and your potion goal use it, so save one.</>
+              )}
+            </span>
+            <Button
+              size="sm"
               disabled={savingLoadout}
               onClick={() => onSaveLoadout(activePreset ? `${activePreset.label} loadout` : 'My loadout')}
-              className="ml-2 text-primary hover:underline disabled:opacity-50"
               title="Save these potions as your assault loadout: shows on /assault/potions, Discord and the roster"
             >
-              {savingLoadout ? 'Saving…' : 'Save as my assault loadout'}
-            </button>
-          )}
-        </div>
+              {savingLoadout ? 'Saving…' : '💾 Save as my assault loadout'}
+            </Button>
+          </div>
+        )}
 
         {/* siege buffs */}
         <div className="flex flex-wrap items-center gap-1.5 border-t pt-3">

@@ -182,7 +182,7 @@ function SourceTag({ r }: { r: RosterRow }) {
   return (
     <span
       className="text-[10px] text-amber-500"
-      title={src === 'provisional' ? 'Provisional preset a leader set, used until they save their own' : 'Mid preset by default, until they save their own loadout'}
+      title={src === 'provisional' ? 'Provisional preset a leader set, used until they save their own' : 'Recommended preset by default, until they save their own loadout'}
     >
       {src === 'provisional' ? 'provisional' : 'default'}
     </span>
@@ -516,7 +516,7 @@ function Drawer({
                   <>
                     {isOwner ? <Reminders r={r} /> : (
                       <p className="text-[11px] text-amber-500">
-                        No own loadout yet: measured with the {b.loadoutSource === 'provisional' ? `${b.loadout} preset a leader set` : 'Mid preset (default)'}.
+                        No own loadout yet: measured with the {b.loadoutSource === 'provisional' ? `${b.loadout} preset a leader set` : 'Recommended preset (default)'}.
                       </p>
                     )}
                     {canLeaderEdit && (
@@ -528,13 +528,13 @@ function Drawer({
                           disabled={!!busy}
                           onChange={(e) => {
                             const next = e.target.value || null;
-                            const label = next ? presets.find((p) => p.id === next)?.label ?? next : 'Mid (default)';
+                            const label = next ? presets.find((p) => p.id === next)?.label ?? next : 'Recommended (default)';
                             if (window.confirm(`Use ${label} as ${r.ign}'s provisional potion loadout? It only applies until they save their own.`)) {
                               patch({ provisional_preset: next }, 'provisional');
                             }
                           }}
                         >
-                          <option value="">Mid (default)</option>
+                          <option value="">Recommended (default)</option>
                           {presets.filter((p) => p.id !== 'mid').map((p) => (
                             <option key={p.id} value={p.id}>{p.label}</option>
                           ))}
@@ -1074,7 +1074,7 @@ export default function AssaultRosterPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center gap-1.5"><FlaskConical className="h-4 w-4" />Potions in use</CardTitle>
-            <CardDescription>From everyone&apos;s default assault loadout ({active.filter((r) => r.battle.loadoutSource === 'own').length} of {active.length} have their own; the rest count as Mid or a provisional preset, not listed here).</CardDescription>
+            <CardDescription>From everyone&apos;s default assault loadout ({active.filter((r) => r.battle.loadoutSource === 'own').length} of {active.length} have their own; the rest count as Recommended or a provisional preset, not listed here).</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-1.5">
             {potionUse.map(({ p, n: count }) => (

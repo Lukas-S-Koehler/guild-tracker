@@ -94,10 +94,10 @@ export const TRACKS: TrackDef[] = [
     id: 'potions',
     label: 'Potions',
     importance: 'medium',
-    hint: 'Default assault loadout rated against the potion presets: Budget = Bronze, Mid = Crystal, Whale = Dream.',
+    hint: 'Default assault loadout rated against the potion presets: Budget = Bronze, Recommended = Crystal, Whale = Dream.',
     editable: false,
     defaults: [],
-    tierText: (t) => ['Budget preset or better', 'Silver preset or better', 'Gold preset or better', 'Mid preset or better', 'Whale preset'][t],
+    tierText: (t) => ['Budget preset or better', 'Silver preset or better', 'Gold preset or better', 'Recommended preset or better', 'Whale preset'][t],
   },
   {
     id: 'bow',
@@ -167,7 +167,7 @@ export function prerequisites(r: RosterRow): Prereq[] {
  */
 export function reminders(r: RosterRow): Prereq[] {
   if (r.battle.loadoutSource === 'own') return [];
-  const using = r.battle.loadoutSource === 'provisional' ? `the ${r.battle.loadout} preset a leader set` : `the ${r.battle.loadout ?? 'Mid'} preset (default)`;
+  const using = r.battle.loadoutSource === 'provisional' ? `the ${r.battle.loadout} preset a leader set` : `the ${r.battle.loadout ?? 'Recommended'} preset (default)`;
   return [{ id: 'potions', label: 'Potion loadout', ok: false, fix: `Measured with ${using}. Pick and save your own on /assault/potions` }];
 }
 

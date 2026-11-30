@@ -29,11 +29,11 @@ export const FIVE_PS: PrepStep[] = [
 export const GEAR_LINK = 'https://dungeon-tracker-seven.vercel.app/gear';
 
 export const POTION_SLOTS: { slot: string; examples: string }[] = [
-  { slot: 'Battle XP', examples: 'POTG, Dragonblood Tonic, Vortex Brew, Battle Potion, Strike Essence' },
-  { slot: 'Combat XP', examples: "Wraithbane Essence, Dungeon Master's Tonic, Dungeon Potion, Sun's Light" },
-  { slot: 'Attack', examples: "Frenzy, Bladeburst, Dragon's Essence (pair w/ Bulwark)" },
-  { slot: 'Protection', examples: "Shieldbearer's Infusion, Bulwark Brew, Guardian's Soul" },
-  { slot: 'Combo (fills ATK + PROT)', examples: 'Thunderfury Brew, Cosmic Tear, Phoenix Ashes' },
+  { slot: 'Battle XP (matters most)', examples: 'POTG 90% (often free), Dragonblood 21%, Strike Essence 17%, Vortex Brew 14%, Battle Potion 10%' },
+  { slot: 'Combat XP', examples: "Sun's Light 50%, Wraithbane 20%, Dungeon Master's Tonic 12%, Dungeon Potion 7%" },
+  { slot: 'Attack', examples: "Frenzy 15%, Bladeburst 10%, Dragon's Essence 50% (whales, only if it changes your hits)" },
+  { slot: 'Protection', examples: "Shieldbearer's Infusion 15%, Bulwark Brew 10%, Guardian's Soul 50%" },
+  { slot: 'Combo (fills ATK + PROT)', examples: 'Thunderfury Brew 20/10 (usually the pick), Cosmic Tear 10/20, Phoenix Ashes 25/25' },
 ];
 
 export interface TerritoryBoost {

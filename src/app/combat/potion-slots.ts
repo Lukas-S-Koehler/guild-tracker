@@ -81,9 +81,11 @@ export function clearSlot(ids: number[], slot: 'attack' | 'protection', byId: Ma
 /* ── XP slots (Battle XP + Combat XP), assaulters only ── */
 
 type XpLike = Pick<XpPotionRow, 'id' | 'category' | 'efficiency_value'>;
-const sharesEffect = (a: XpLike, b: XpLike) => a.id !== b.id && (a.efficiency_value ?? 0) > 0 && (b.efficiency_value ?? 0) > 0;
+// Hunt efficiency (Battle XP potions) and dungeon efficiency (Combat XP potions) stack; only the same kind clashes.
+const sharesEffect = (a: XpLike, b: XpLike) =>
+  a.id !== b.id && a.category === b.category && (a.efficiency_value ?? 0) > 0 && (b.efficiency_value ?? 0) > 0;
 
-/** One potion per XP slot, and never two hunting-efficiency potions (the game won't stack them). */
+/** One potion per XP slot, and never two potions with the same efficiency kind (the game won't stack them). */
 export function legalXpIds(ids: number[], byId: Map<number, XpPotionRow>): number[] {
   const out: XpPotionRow[] = [];
   for (const id of ids) {

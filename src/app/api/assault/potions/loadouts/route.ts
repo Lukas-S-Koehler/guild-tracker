@@ -37,11 +37,11 @@ export async function POST(req: NextRequest) {
   if (!body?.name || !Array.isArray(body.combat_potion_ids) || !Array.isArray(body.xp_potion_ids)) {
     return NextResponse.json({ error: 'Invalid body' }, { status: 400 });
   }
-  // Same-effect XP potions (hunting efficiency) can't be combined even across slots.
+  // Same-kind efficiency XP potions can't be combined (hunt+hunt or dungeon+dungeon).
   if (body.xp_potion_ids.length > 1) {
     const { data: xpRows } = await supabase
       .from('xp_potions')
-      .select('id, name, efficiency_value')
+      .select('id, name, category, efficiency_value')
       .in('id', body.xp_potion_ids);
     const rows = xpRows ?? [];
     for (let i = 0; i < rows.length; i++) {

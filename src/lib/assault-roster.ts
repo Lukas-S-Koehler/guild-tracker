@@ -494,7 +494,7 @@ function potionsOf(ctx: RowCatalog, l: Loadout): RosterPotion[] {
     const p = ctx.xpById.get(id);
     if (!p) continue;
     const label = p.category === 'battle_xp' ? 'Battle XP' : 'Combat XP';
-    const effect = p.xp_value ? `+${p.xp_value}% ${label}` : p.efficiency_value ? `+${p.efficiency_value}% eff` : label;
+    const effect = p.xp_value ? `+${p.xp_value}% ${label}` : p.category === 'battle_xp' && p.efficiency_value ? `+${p.efficiency_value}% hunt eff` : label;
     out.push({ id, name: p.name, image_url: p.image_url, slot: p.category, effect });
   }
   const order = ['combo', 'attack', 'protection', 'battle_xp', 'combat_xp'];

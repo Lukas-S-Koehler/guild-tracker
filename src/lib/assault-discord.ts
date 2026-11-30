@@ -104,7 +104,7 @@ export async function handleAssaultAutocomplete(interaction: Interaction) {
       .filter((p) => p.id.toLowerCase().includes(q) || p.label.toLowerCase().includes(q))
       .sort((a, b) => Number(b.id === RECOMMENDED_PRESET_ID) - Number(a.id === RECOMMENDED_PRESET_ID))
       .slice(0, 25)
-      .map((p) => ({ name: p.id === RECOMMENDED_PRESET_ID ? `${p.label} ⭐ Recommended` : p.label, value: p.id }));
+      .map((p) => ({ name: p.id === RECOMMENDED_PRESET_ID ? `⭐ ${p.label}` : p.label, value: p.id }));
     return NextResponse.json({ type: 8, data: { choices: filtered } });
   }
 
@@ -708,7 +708,7 @@ function formatCombatBonus(p: CombatPotion): string {
 function formatXpBonus(p: XpPotion): string {
   const parts: string[] = [];
   if (p.xp_value > 0) parts.push(`+${p.xp_value}% XP`);
-  if (p.efficiency_value > 0) parts.push(`+${p.efficiency_value}% eff`);
+  if (p.category === 'battle_xp' && p.efficiency_value > 0) parts.push(`+${p.efficiency_value}% hunt eff`);
   return parts.join(' · ');
 }
 
@@ -745,7 +745,7 @@ function renderPresetField(preset: Preset, combat: CombatPotion[], xp: XpPotion[
   );
   lines.push(`— ≈ **${cost.tradeable.toLocaleString()}g**${cost.hasUnpriced ? ' + free/unpriced' : ''}`);
   const value = lines.join('\n').slice(0, 1024) || '(empty)';
-  return { name: preset.id === RECOMMENDED_PRESET_ID ? `${preset.label} ⭐ Recommended` : preset.label, value };
+  return { name: preset.id === RECOMMENDED_PRESET_ID ? `⭐ ${preset.label}` : preset.label, value };
 }
 
 // --------------------------------------------------------------------------
@@ -885,12 +885,12 @@ function renderPicker(opts: {
   const cost = loadoutCost(workingToIds(working), combat, xp);
   lines.push(`**Cost:** ≈ **${cost.tradeable.toLocaleString()}g**${cost.hasUnpriced ? ' + free/unpriced' : ''}`);
   const rec = presets.find((p) => p.id === RECOMMENDED_PRESET_ID);
-  if (rec) lines.push(`⭐ Recommended: **${rec.label}** preset (loaded by default)`);
+  if (rec) lines.push(`⭐ **${rec.label}** preset is loaded by default`);
   lines.push(`\`state=${encodeState(working)}\``);
 
   // Presets + saved loadouts select
   const presetOptions = [
-    ...presets.map((p) => ({ label: `Preset: ${p.label}${p.id === RECOMMENDED_PRESET_ID ? ' ⭐ Recommended' : ''}`.slice(0, 100), value: `preset:${p.id}`, description: (p.description ?? '').slice(0, 100) || undefined })),
+    ...presets.map((p) => ({ label: `Preset: ${p.id === RECOMMENDED_PRESET_ID ? '⭐ ' : ''}${p.label}`.slice(0, 100), value: `preset:${p.id}`, description: (p.description ?? '').slice(0, 100) || undefined })),
     ...savedLoadouts.slice(0, 15).map((l) => ({ label: `Mine: ${l.name}${l.is_default ? ' ★' : ''}`.slice(0, 100), value: `saved:${l.id}` })),
   ].slice(0, 25);
 
@@ -1025,8 +1025,9 @@ export async function handleAssaultPotionsComponent(interaction: {
     }
     const { xp: xpAll } = await listPotions();
     const picked = ids.xp_potion_ids.map((id) => xpAll.find((p) => p.id === id)).filter((p): p is XpPotion => !!p);
-    if (picked.length === 2 && sharedXpEffect(picked[0], picked[1])) {
-      return ephemeral(`${picked[0].name} and ${picked[1].name} both give hunting efficiency — keep only one.`);
+    const clash = picked.length === 2 ? sharedXpEffect(picked[0], picked[1]) : null;
+    if (clash) {
+      return ephemeral(`${picked[0].name} and ${picked[1].name} both give ${clash} — keep only one.`);
     }
     const saved = await saveDiscordLoadout(user.id, { name, ...ids });
     return NextResponse.json({ type: 4, data: { content: `💾 Saved loadout **${saved.name}**. Run \`/assault potions\` again or \`/assault loadout name:${saved.name}\` to view.`, flags: 64 } });

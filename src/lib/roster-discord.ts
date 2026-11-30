@@ -80,7 +80,7 @@ function summaryEmbed(roster: Roster, goals: GoalSet) {
   if (noPotions.length) {
     fields.push({
       name: `🧪 No own potion loadout yet (${noPotions.length})`,
-      value: `${names(noPotions, 20)}\n-# Counted with the Mid preset (or one a leader set) until you save your own default.`.slice(0, 1024),
+      value: `${names(noPotions, 20)}\n-# Counted with the Recommended preset (or one a leader set) until you save your own default.`.slice(0, 1024),
     });
   }
 
@@ -238,7 +238,7 @@ export async function buildWaveOverview(supabase: SupabaseClient, guildId: strin
     const unlinked = noPotions.filter((r) => !discordOf.has(r.member_id)).map((r) => r.ign);
     const who = [...users.map((u) => `<@${u}>`), ...unlinked].join(' ');
     payloads.push({
-      content: `🧪 **No potion loadout saved yet:** ${who}\nRun \`/assault potions\` (pick a preset → tweak → save, about a minute). Until then you're measured on ${noPotions.some((r) => r.battle.loadoutSource === 'provisional') ? 'a preset a leader picked or ' : ''}the Mid preset.`.slice(0, 2000),
+      content: `🧪 **No potion loadout saved yet:** ${who}\nRun \`/assault potions\` (pick a preset → tweak → save, about a minute). Until then you're measured on ${noPotions.some((r) => r.battle.loadoutSource === 'provisional') ? 'a preset a leader picked or ' : ''}the Recommended preset.`.slice(0, 2000),
       allowed_mentions: { parse: [], users: users.slice(0, 100) },
     });
   }

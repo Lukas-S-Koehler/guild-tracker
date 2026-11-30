@@ -172,7 +172,7 @@ export function PotionsClient({ combat, xp, presets }: Props) {
         <h2 className="text-sm font-semibold mb-1">Preset tiers</h2>
         {recommendedPreset && (
           <p className="text-xs text-muted-foreground mb-2">
-            ⭐ <strong>{recommendedPreset.label}</strong> is recommended for most members, it&apos;s loaded below by default.
+            ⭐ <strong>{recommendedPreset.label}</strong> is the preset for most members; it&apos;s loaded below by default.
           </p>
         )}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

@@ -343,7 +343,7 @@ function potionMoves(r: RosterRow, res: TrackResult, ctx: MoveContext): Move[] {
     title: r.battle.loadoutSource === 'own' ? `Run the ${next.label} preset` : `Save your own loadout (${next.label} preset or better)`,
     detail: r.battle.loadoutSource === 'own'
       ? 'load it on /assault/potions and save as your default'
-      : 'no potion tier until you save one on /assault/potions; hits use the Mid preset meanwhile',
+      : 'no potion tier until you save one on /assault/potions; hits use the Recommended preset meanwhile',
     cost: next.cost,
     costNote: 'per assault',
     href: '/assault/potions',
