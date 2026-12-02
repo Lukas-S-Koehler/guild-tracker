@@ -94,10 +94,10 @@ export const TRACKS: TrackDef[] = [
     id: 'potions',
     label: 'Potions',
     importance: 'medium',
-    hint: 'Default assault loadout rated against the potion presets: Budget = Bronze, Recommended = Crystal, Whale = Dream.',
+    hint: 'Rated on the Battle XP + Combat XP potions of the default assault loadout; the combat stat potion does not count. Budget = Bronze, Recommended = Crystal, Whale = Dream.',
     editable: false,
     defaults: [],
-    tierText: (t) => ['Budget preset or better', 'Silver preset or better', 'Gold preset or better', 'Recommended preset or better', 'Whale preset'][t],
+    tierText: (t) => ['Vortex + DMT or better (Budget)', 'Strike + Wraithbane or better (Silver)', 'Dragonblood + Wraithbane or better (Gold)', "POTG + Wraithbane or better (Recommended)", "POTG + Sun's Light (Whale)"][t],
   },
   {
     id: 'bow',

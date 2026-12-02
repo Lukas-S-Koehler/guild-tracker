@@ -170,6 +170,9 @@ export function PotionsClient({ combat, xp, presets }: Props) {
 
       <div>
         <h2 className="text-sm font-semibold mb-1">Preset tiers</h2>
+        <p className="text-xs text-muted-foreground mb-1">
+          Your roster potion tier comes from the Battle XP + Combat XP potions only. The combat potion in each preset is just an example; any works.
+        </p>
         {recommendedPreset && (
           <p className="text-xs text-muted-foreground mb-2">
             ⭐ <strong>{recommendedPreset.label}</strong> is the preset for most members; it&apos;s loaded below by default.

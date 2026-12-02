@@ -34,7 +34,7 @@ export interface MoveContext {
   /** Market price by item name (0 / missing = unknown). */
   price: (name: string) => number | null;
   /** Per-assault cost of each tiered potion preset. */
-  presets: { id: string; label: string; tier: number; cost: number | null }[];
+  presets: { id: string; label: string; tier: number; cost: number | null; xpLabel: string }[];
   marketAccess: boolean;
 }
 
@@ -340,9 +340,9 @@ function potionMoves(r: RosterRow, res: TrackResult, ctx: MoveContext): Move[] {
   if (!next) return [];
   return [{
     track: 'potions', toTier: next.tier, kind: 'buy',
-    title: r.battle.loadoutSource === 'own' ? `Run the ${next.label} preset` : `Save your own loadout (${next.label} preset or better)`,
+    title: r.battle.loadoutSource === 'own' ? `Use ${next.xpLabel || `the ${next.label} XP potions`}` : `Save your own loadout (${next.label} XP potions or better)`,
     detail: r.battle.loadoutSource === 'own'
-      ? 'load it on /assault/potions and save as your default'
+      ? `${next.label} tier: Battle + Combat XP potions decide it, any combat potion works; save on /assault/potions`
       : 'no potion tier until you save one on /assault/potions; hits use the Recommended preset meanwhile',
     cost: next.cost,
     costNote: 'per assault',

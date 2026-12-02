@@ -316,7 +316,8 @@ type ZoneEnemy = Enemy & { zone_id: number; zone_name: string };
 type XpPotion = { id: number; name: string; category: 'battle_xp' | 'combat_xp'; xp_value: number; efficiency_value: number; image_url: string | null; market_price?: number | null };
 type PresetRow = { id: string; label: string; combat_potion_ids: number[] | null; xp_potion_ids: number[] | null; assault_tier?: number | null };
 type Loadout = { name: string; ids: number[]; xpIds: number[] };
-export type TieredPreset = { id: string; label: string; tier: number; cost: number | null };
+/** cost + xpLabel cover the XP pair only: the tier ignores the combat stat potion. */
+export type TieredPreset = { id: string; label: string; tier: number; cost: number | null; xpLabel: string };
 
 /** Guild-independent data every row needs: catalogs, potion presets, trusted prices, assault zones. */
 export interface RowCatalog {
@@ -390,11 +391,6 @@ export async function loadRowCatalog(supabase: SupabaseClient = createAdminClien
   const presetCost = (p: PresetRow) => {
     let total = 0;
     let unknown = false;
-    for (const id of p.combat_potion_ids ?? []) {
-      const c = potionById.get(id);
-      if (!c || !c.is_tradeable) continue;
-      if (c.market_price == null) unknown = true; else total += c.market_price;
-    }
     for (const id of p.xp_potion_ids ?? []) {
       const x = xpById.get(id);
       if (!x) continue;
@@ -404,7 +400,12 @@ export async function loadRowCatalog(supabase: SupabaseClient = createAdminClien
   };
   const tieredPresets = presetRows
     .filter((p) => Number(p.assault_tier ?? 0) > 0)
-    .map((p) => ({ id: p.id, label: p.label, tier: Number(p.assault_tier), cost: presetCost(p) }));
+    .map((p) => ({
+      id: p.id, label: p.label, tier: Number(p.assault_tier), cost: presetCost(p),
+      xpLabel: (p.xp_potion_ids ?? []).map((id) => xpById.get(id)).filter((x) => !!x)
+        .sort((a, b) => (a!.category === 'battle_xp' ? -1 : 1) - (b!.category === 'battle_xp' ? -1 : 1))
+        .map((x) => x!.name).join(' + '),
+    }));
 
   const allEnemies = (enemies ?? []) as ZoneEnemy[];
   const zoneMap = new Map<number, { id: number; name: string; minLevel: number; maxLevel: number }>();
@@ -509,14 +510,18 @@ function vectorOf(ctx: RowCatalog, l: Loadout) {
   return [ap, prot, bxp, cxp];
 }
 
+/**
+ * Potion tier = the Battle XP + Combat XP pair only (user rule): combat stat potions don't count,
+ * presets just carry one as an example. POTG + Wraithbane is Crystal whatever the combat potion.
+ */
 function potionTierOf(ctx: RowCatalog, l: Loadout) {
-  const v = vectorOf(ctx, l);
+  const [, , bxp, cxp] = vectorOf(ctx, l);
   let tier = 0;
   for (const p of ctx.presetRows) {
     const t = Number(p.assault_tier ?? 0);
     if (!t) continue;
-    const pv = vectorOf(ctx, { name: p.label, ids: p.combat_potion_ids ?? [], xpIds: p.xp_potion_ids ?? [] });
-    if (v.every((x, i) => x >= pv[i])) tier = Math.max(tier, t);
+    const [, , pb, pc] = vectorOf(ctx, { name: p.label, ids: [], xpIds: p.xp_potion_ids ?? [] });
+    if (bxp >= pb && cxp >= pc) tier = Math.max(tier, t);
   }
   return tier;
 }
