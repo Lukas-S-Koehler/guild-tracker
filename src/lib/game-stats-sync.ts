@@ -83,7 +83,8 @@ export async function syncGameStats(supabase: SupabaseClient, opts: { limit?: nu
     })
   );
 
-  if (synced > 0 && left === 0) {
+  // Only a full run marks the data ready (skill achievements wait for it); `limit` is for testing.
+  if (synced > 0 && left === 0 && opts.limit == null) {
     await supabase.from('app_settings').upsert({ key: GAME_STATS_READY_SETTING, value: new Date().toISOString() }, { onConflict: 'key' });
   }
   return { characters: list.length, synced, failed, skipped_no_key: skipped, left, ms: Date.now() - t0 };

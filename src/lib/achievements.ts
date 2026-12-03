@@ -356,7 +356,9 @@ export const LATE_BATCHES: Array<{ id: string; keys: string[]; waitFor: string }
   },
   {
     id: 'skills',
-    keys: ACHIEVEMENTS.filter((a) => a.category === 'skills').map((a) => a.key),
+    // + combat level: the same sync fills members.combat_level for everyone (before: only via /me), so CL
+    // unlocks held for months would otherwise be announced as new.
+    keys: ACHIEVEMENTS.filter((a) => a.category === 'skills' || a.metric === 'combat_level').map((a) => a.key),
     waitFor: 'game_stats_synced_at', // app_settings key set after the first full game-stats sync
   },
 ];
