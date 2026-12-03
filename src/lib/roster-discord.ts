@@ -238,7 +238,8 @@ export async function buildWaveOverview(supabase: SupabaseClient, guildId: strin
     const unlinked = noPotions.filter((r) => !discordOf.has(r.member_id)).map((r) => r.ign);
     const who = [...users.map((u) => `<@${u}>`), ...unlinked].join(' ');
     payloads.push({
-      content: `🧪 **No potion loadout saved yet:** ${who}\nRun \`/assault potions\` (pick a preset → tweak → save, about a minute). Until then you're measured on ${noPotions.some((r) => r.battle.loadoutSource === 'provisional') ? 'a preset a leader picked or ' : ''}the Recommended preset.`.slice(0, 2000),
+      // Names last so the push-notification preview shows the instruction, not a wall of @s.
+      content: `🧪 **No potion loadout saved yet**\nRun \`/assault potions\` (pick a preset → tweak → save, about a minute). Until then you're measured on ${noPotions.some((r) => r.battle.loadoutSource === 'provisional') ? 'a preset a leader picked or ' : ''}the Recommended preset.\n${who}`.slice(0, 2000),
       allowed_mentions: { parse: [], users: users.slice(0, 100) },
     });
   }

@@ -1,7 +1,8 @@
+import { renderRolePing } from '@/lib/assault-ping-targets';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuth, isErrorResponse } from '@/lib/auth-helpers';
 import { getAssaultConfig, getStep, getGuildName, launchUnixForStep } from '@/lib/assault-service';
-import { buildTemplateVars, renderTemplate } from '@/lib/assault-template';
+import { buildTemplateVars } from '@/lib/assault-template';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,10 +24,7 @@ export async function POST(req: NextRequest) {
     const fireUnix = launchUnix + step.offset_minutes * 60;
     const guildName = await getGuildName(auth.guildId);
     const vars = buildTemplateVars(config, guildName, launchUnix);
-    const rolePrefix = step.mention_roles.length
-      ? step.mention_roles.map(r => `<@&${r}>`).join(' ') + ' '
-      : '';
-    const rendered = rolePrefix + renderTemplate(step.message_template, vars);
+    const rendered = renderRolePing(step, vars);
 
     return NextResponse.json({
       rendered,

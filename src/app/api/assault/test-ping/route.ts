@@ -1,7 +1,8 @@
+import { renderRolePing } from '@/lib/assault-ping-targets';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuth, isErrorResponse } from '@/lib/auth-helpers';
 import { getAssaultConfig, getStep, getGuildName, launchUnixForStep } from '@/lib/assault-service';
-import { buildTemplateVars, renderTemplate } from '@/lib/assault-template';
+import { buildTemplateVars } from '@/lib/assault-template';
 import { postToChannel } from '@/lib/discord-api';
 
 export const dynamic = 'force-dynamic';
@@ -28,10 +29,7 @@ export async function POST(req: NextRequest) {
     const launchUnix = launchUnixForStep(config, step.offset_minutes);
     const guildName = await getGuildName(auth.guildId);
     const vars = buildTemplateVars(config, guildName, launchUnix);
-    const rolePrefix = step.mention_roles.length
-      ? step.mention_roles.map(r => `<@&${r}>`).join(' ') + ' '
-      : '';
-    const content = `🧪 **[TEST]** ` + rolePrefix + renderTemplate(step.message_template, vars);
+    const content = `🧪 **[TEST]** ` + renderRolePing(step, vars);
 
     const res = await postToChannel(channelId, content);
     if (!res.ok) return NextResponse.json({ error: res.error }, { status: 500 });
