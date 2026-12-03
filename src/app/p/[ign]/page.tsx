@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import AchievementsCard from '@/components/me/AchievementsCard';
 import PassCard from '@/components/me/PassCard';
 import RankingsCard from '@/components/me/RankingsCard';
+import SkillsCard from '@/components/skills/SkillsCard';
 import KudosCard from '@/components/profile/KudosCard';
 import Heatmap from '@/components/me/Heatmap';
 import type { Profile } from '@/lib/profile';
@@ -157,6 +158,8 @@ export default function ProfilePage() {
       <KudosCard ign={data.ign} initial={data.kudos} isSelf={data.is_self} accountIgns={characters.map((c) => c.ign)} />
 
       <RankingsCard src={`/api/profile/${ign}/rankings`} />
+
+      <SkillsCard src={`/api/profile/${ign}/skills`} />
 
       <div className="grid md:grid-cols-3 gap-4">
         {/* Activity heatmap */}

@@ -2,6 +2,8 @@
  * Dream Hub Discord commands (step 8): /help, /claim, /me, /guild, /away; /profile (step 12); /kudos (step 14).
  * Routed from src/app/api/discord/interactions/route.ts. Registered with registerHubCommands().
  */
+import { SKILLS, TOTAL_BOARDS, formatXp, levelText, skillDef } from '@/lib/game-stats';
+import { accountSkills, getSkillBoards, placeAt } from '@/lib/skill-boards';
 import { NextResponse } from 'next/server';
 import { waitUntil } from '@vercel/functions';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -360,8 +362,23 @@ export function handleProfile(i: HubInteraction) {
 async function profilePayload(supabase: SupabaseClient, ign: string): Promise<{ payload: Payload }> {
     const account = await findProfileAccount(ign, supabase);
   if (!account) return { payload: { content: `No Dream character called **${ign}**.` } };
-  const p = await buildProfile(account, '', supabase);
+  const [p, sk] = await Promise.all([buildProfile(account, '', supabase), accountSkills(supabase, account.characters).catch(() => null)]);
   const a = p.achievements;
+  // Skills of the strongest character: count at 100, ascensions, best 3 Dream ranks.
+  const top = sk?.characters[0];
+  const skillsField = top
+    ? (() => {
+        const list = Object.entries(top.skills);
+        const maxed = list.filter(([, v]) => v[0] >= 100).length;
+        const asc = list.reduce((n, [, v]) => n + v[2], 0);
+        const best = list
+          .filter(([, v]) => v[3] != null)
+          .sort((x, y) => x[1][3]! - y[1][3]! || y[1][1] - x[1][1])
+          .slice(0, 3)
+          .map(([k, v]) => `${skillDef(k).emoji} ${skillDef(k).label} ${levelText(v[0], v[1])} (#${v[3]})`);
+        return [`${sk!.characters.length > 1 ? `**${top.ign}** · ` : ''}${maxed} at level 100${asc ? ` · ${fmt(asc)} ascensions` : ''}`, ...best].join('\n');
+      })()
+    : '';
   const streaks = p.streak.current > 0 || p.streak.best > 0 ? `🔥 ${p.streak.current}d (best ${p.streak.best}d)` : '';
   const badges = a.achievements
     .filter((x) => x.unlocked_at)
@@ -394,6 +411,7 @@ async function profilePayload(supabase: SupabaseClient, ign: string): Promise<{ 
             ? [{ name: 'Assault', value: `${fmt(p.tiles.assault_kills)} kills · ${fmt(p.tiles.assault_runs)} waves`, inline: true }]
             : []),
           ...(streaks ? [{ name: 'Streak', value: streaks.slice(0, 1000), inline: false }] : []),
+          ...(skillsField ? [{ name: '📊 Skills', value: skillsField.slice(0, 1000), inline: false }] : []),
           ...(badges ? [{ name: 'Latest achievements', value: badges.slice(0, 1000), inline: false }] : []),
           ...(p.kudos.total
             ? [{ name: '💎 Kudos', value: `${fmt(p.kudos.total)} from ${p.kudos.givers} member${p.kudos.givers === 1 ? '' : 's'}${p.kudos.recent[0] ? `\n> “${discordSafe(p.kudos.recent[0].reason)}” · ${discordSafe(p.kudos.recent[0].from_ign)}` : ''}`.slice(0, 1000), inline: false }]
@@ -671,6 +689,48 @@ export function handleNetworkBoard(i: HubInteraction, boardRaw: unknown, perChar
   });
 }
 
+// ─── /leaderboard board:skills (in-game skills, per character) ───────────────
+
+export function handleSkillBoard(i: HubInteraction, skillRaw: unknown, classRaw: unknown) {
+  const key = skillRaw ? String(skillRaw) : 'total';
+  const skill = SKILLS.find((s) => s.key === key);
+  const total = TOTAL_BOARDS[key as keyof typeof TOTAL_BOARDS];
+  if (!skill && !total) return ephemeral('Unknown skill. Pick one from the list.');
+  const cls = classRaw ? String(classRaw) : null;
+  return deferred(i, false, async () => {
+    const data = await getSkillBoards();
+    let all = (data.boards[key] ?? []).filter((e) => e[1] > 0);
+    if (cls) all = all.filter((e) => data.chars[e[0]]?.class === cls);
+    const lines = all.slice(0, 10).map((e, idx) => {
+      const place = placeAt(all, idx);
+      const c = data.chars[e[0]]!;
+      const tag = c.guild ? ` · ${c.guild}` : '';
+      const value =
+        key === 'ascensions'
+          ? `${fmt(e[1])} ascensions · total Lv ${fmt(e[2])}`
+          : key === 'total'
+            ? `${formatXp(e[1])} XP · total Lv ${fmt(e[2])}`
+            : `${levelText(e[2], e[1])} · ${formatXp(e[1])} XP`;
+      return `${MEDALS[place - 1] ?? `**${place}.**`} **${c.ign}**${tag} · ${value}`;
+    });
+    const title = skill ? `${skill.emoji} ${skill.label}` : `${total!.emoji} ${total!.label}`;
+    const desc = skill ? 'Ranked by XP · ★ = ascension (level 100, then +1 per 1M XP)' : total!.description;
+    const url = `${SITE}/leaderboard?board=skills`;
+    return {
+      embeds: [
+        {
+          title: `${title}${cls ? ` · ${cls.charAt(0) + cls.slice(1).toLowerCase()}` : ''}`,
+          url,
+          color: CRYSTAL,
+          description: [desc, '', ...(lines.length ? lines : ['_No skill data yet (syncs once a day)._'])].join('\n').slice(0, 4000),
+          footer: { text: 'All Dream guilds · every character on its own · in-game stats synced daily' },
+        },
+      ],
+      components: [row(linkButton('All skill boards', url))],
+    };
+  });
+}
+
 // ─── /kudos give|me (step 14, F7) ────────────────────────────────────────────
 
 /** IGN autocomplete inside the `give` subcommand (same list as /profile). */
@@ -820,7 +880,7 @@ const MEMBER_HELP: [string, string[]][] = [
     '`/guild tag:` requirement, raids, leaders and stats of a guild',
     '`/raid` raid times in your local time',
     '`/activity-bank` how the activity bank works',
-    '`/leaderboard` Dream Pass board of this month · `board:` Discord level, activity (week / month / all time, per guild or class), streaks, most improved, Dream XP',
+    '`/leaderboard` Dream Pass board of this month · `board:` Discord level, activity (week / month / all time, per guild or class), streaks, most improved, Dream XP · `skill:` in-game skill boards (any skill or stat, per character)',
     '`/guide show` links to the game guide',
   ]],
   ['🎉 Parties & leagues', [

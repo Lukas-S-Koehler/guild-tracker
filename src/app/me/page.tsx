@@ -22,6 +22,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import type { MeSummary, MeSummaryResult } from '@/lib/me-summary';
 import RankingsCard from '@/components/me/RankingsCard';
+import SkillsCard from '@/components/skills/SkillsCard';
 import AchievementsCard from '@/components/me/AchievementsCard';
 import PassCard from '@/components/me/PassCard';
 import Heatmap from '@/components/me/Heatmap';
@@ -319,6 +320,8 @@ export default function MePage() {
       <AchievementsCard />
 
       <RankingsCard />
+
+      <SkillsCard src="/api/me/skills" />
 
       {/* Raids + moving up, per character (moving guild is per character, by combat level) */}
       <Card>

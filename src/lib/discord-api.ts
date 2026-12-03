@@ -373,12 +373,20 @@ export async function registerLeaderboardCommand(): Promise<{ ok: boolean; error
         { name: 'Longest streak', value: 'best_streak' },
         { name: 'Most improved (this week vs last)', value: 'improved' },
         { name: 'Dream XP (lifetime, rank)', value: 'dream_xp' },
+        { name: 'Skills (in-game, per character)', value: 'skills' },
       ],
+    },
+    {
+      name: 'skill',
+      type: 3,
+      description: 'Skills board: which skill or stat (default: total XP)',
+      required: false,
+      autocomplete: true,
     },
     {
       name: 'class',
       type: 3,
-      description: 'Activity board: only this class',
+      description: 'Activity or skills board: only this class',
       required: false,
       autocomplete: true,
     },
@@ -425,7 +433,7 @@ export async function registerLeaderboardCommand(): Promise<{ ok: boolean; error
         method: 'POST',
         body: JSON.stringify({
           name,
-          description: 'Dream leaderboards: activity, streaks, most improved, Dream XP',
+          description: 'Dream leaderboards: Dream Pass, activity, streaks, Dream XP, skills',
           options,
         }),
       });

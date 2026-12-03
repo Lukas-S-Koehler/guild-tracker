@@ -10,11 +10,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Loader2, Copy, Check } from 'lucide-react';
 import { formatGold, getRankEmoji, formatLeaderboard, copyToClipboard } from '@/lib/utils';
 import { useApiClient } from '@/lib/api-client';
+import { SkillBoard } from '@/components/leaderboard/skill-board';
 import { NetworkBoard, ViewToggle, prettyClass, useNetworkBoards, type BoardView, type NetworkBoardKey } from '@/components/leaderboard/network-boards';
 
 type Period = 'week' | 'month' | 'all';
 type Filter = 'all' | 'non-locked' | 'locked';
-type Board = 'activity' | NetworkBoardKey;
+type Board = 'activity' | 'skills' | NetworkBoardKey;
 
 interface Guild {
   id: string;
@@ -56,6 +57,11 @@ export default function LeaderboardPage() {
   const [classFilter, setClassFilter] = useState<string>('all');
   const api = useApiClient();
   const network = useNetworkBoards();
+  // ?board=skills (links from profile skills cards)
+  useEffect(() => {
+    const b = new URLSearchParams(window.location.search).get('board');
+    if (b) setBoard(b as Board);
+  }, []);
 
   // Fetch guilds list on mount
   useEffect(() => {
@@ -131,10 +137,13 @@ export default function LeaderboardPage() {
           <TabsTrigger value="best_streak">🏔️ Longest streak</TabsTrigger>
           <TabsTrigger value="improved">📈 Most improved</TabsTrigger>
           <TabsTrigger value="dream_xp">🌌 Dream XP</TabsTrigger>
+          <TabsTrigger value="skills">📊 Skills</TabsTrigger>
         </TabsList>
       </Tabs>
 
-      {board !== 'activity' ? (
+      {board === 'skills' ? (
+        <SkillBoard />
+      ) : board !== 'activity' ? (
         <NetworkBoard board={board} data={network.data} error={network.error} view={view} onViewChange={setView} />
       ) : (
       <Card>

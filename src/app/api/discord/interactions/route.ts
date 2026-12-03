@@ -10,7 +10,8 @@ import { verifyDiscordSignature, sendDirectMessage, registerWarnCommand, registe
 import { handleAssaultCommand, handleAssaultAutocomplete, handleAssaultChecklistComponent, handleAssaultPotionsComponent } from '@/lib/assault-discord';
 import { handleRaidCommand } from '@/lib/raid-discord';
 import { handleGuideCommand } from '@/lib/guide-discord';
-import { handleNetworkBoard, handleAchievements, handleAchievementsSelect, handlePass, handlePassAutocomplete, handlePassHow, handleLevel, handleHubShare, HOW_ID, handleAway, handleKudos, handleKudosAutocomplete, handleClaim, handleGuild, handleGuildAutocomplete, handleHelp, handleMe, handleProfile, handleProfileAutocomplete, registerHubCommands, type HubInteraction } from '@/lib/hub-discord';
+import { SKILL_BOARD_CHOICES } from '@/lib/game-stats';
+import { handleSkillBoard, handleNetworkBoard, handleAchievements, handleAchievementsSelect, handlePass, handlePassAutocomplete, handlePassHow, handleLevel, handleHubShare, HOW_ID, handleAway, handleKudos, handleKudosAutocomplete, handleClaim, handleGuild, handleGuildAutocomplete, handleHelp, handleMe, handleProfile, handleProfileAutocomplete, registerHubCommands, type HubInteraction } from '@/lib/hub-discord';
 import { routePartyInteraction, type PartyInteraction } from '@/lib/party-discord';
 import { getDiscordProfile, formatCharacterLine } from '@/lib/lookup-service';
 import { switchAccountMain } from '@/lib/alt-switch';
@@ -230,7 +231,12 @@ export async function POST(req: NextRequest) {
   ) {
     const opts = interaction.data?.options ?? [];
     // Default board = Dream Pass; activity-only options (period, guild, class, …) without board mean activity.
-    const board = opts.find((o: { name: string }) => o.name === 'board')?.value ?? (opts.length ? 'activity' : 'pass');
+    const skillOpt = opts.find((o: { name: string }) => o.name === 'skill')?.value;
+    const board = opts.find((o: { name: string }) => o.name === 'board')?.value ?? (skillOpt ? 'skills' : opts.length ? 'activity' : 'pass');
+    if (board === 'skills') {
+      const cls = opts.find((o: { name: string }) => o.name === 'class')?.value;
+      return handleSkillBoard(interaction as HubInteraction, skillOpt, cls);
+    }
     // Account view (alts merged) is the default; merge_alts:False = per character.
     const perChar = opts.find((o: { name: string }) => o.name === 'merge_alts')?.value === false;
     if (board !== 'activity') return handleNetworkBoard(interaction as HubInteraction, board, perChar);
@@ -652,6 +658,11 @@ async function handleLeaderboardAutocomplete(interaction: {
 }) {
   const supabase = createAdminClient();
   const focused = interaction.data?.options?.find((o) => o.focused);
+  if (focused?.name === 'skill') {
+    const q = String(focused.value ?? '').toLowerCase();
+    const choices = SKILL_BOARD_CHOICES.filter((c) => !q || c.name.toLowerCase().includes(q)).slice(0, 25);
+    return NextResponse.json({ type: 8, data: { choices } });
+  }
   if (focused?.name === 'class') {
     const q = String(focused.value ?? '').toLowerCase();
     const { data } = await supabase.from('members').select('class').eq('is_active', true).not('class', 'is', null).limit(1000);

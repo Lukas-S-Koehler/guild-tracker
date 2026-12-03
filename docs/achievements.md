@@ -141,8 +141,8 @@ Pick one in `/me`; it shows in the nav identity, `/me` hero, `/me` Discord comma
   (GET, PUT title). Discord `/me`: achievements field + title in the embed title.
 - Weekly winners (Carry, Number One) only count completed ISO weeks; assault Spearhead/Warlord only finished
   seasons (the newest season number is treated as running).
-- Known gap: CL achievements need `members.combat_level`, which is only filled when someone opens /me (11 of
-  314 characters on 2026-11-23). Fill it in the member sync to unlock them for everyone.
+- CL achievements read `members.combat_level`, filled for every Dream character by the daily game-stats sync
+  (step 18; before that only when someone opened /me).
 
 ## Added in step 15 (Dream Pass)
 Discord level ladder (chat-1…5: Say Hello L3 · Regular L10 · Chatterbox L20 · Voice of the Dream L30 · Lounge Legend
@@ -150,6 +150,24 @@ L50), Pass Climber / Pass Master (pass level 10 / 20 in a season), Season Champi
 of the Month (#1). They wait for the first Dream Pass run, then get a silent backfill of their own
 (`LATE_BATCHES` in `src/lib/achievements.ts`, setting `achievements_batch_dream-pass`). Tier XP now feeds the Dream
 Pass; "Dream XP" means lifetime Dream Pass XP (see `docs/dream-pass.md`).
+
+## Added in step 18 (in-game skills, 2026-12-03)
+Category **Skills**, from `members.game_stats` (daily sync of the public character information API, best character
+of the account per skill). Every skill and stat shares one XP curve: level 100 = 16,310,118 XP, then an
+**ascension** per further 1M XP (Lv 100 = ascension 1), same as `/combat`. 36 achievements:
+- **Lv 100 per skill/stat**, Silver each (24: every skill except combat, which has the CL ladder, + the 4 stats):
+  Master Lumberjack, Master Miner, Master Angler, Master Chef, Master Smelter, Master Smith, Master Alchemist,
+  Master Trader, Master Builder, Inner Peace (meditation), Master Slayer, Dungeon Master, Beast Master (pet mastery),
+  Guildsworn (guild mastery), Master Hunter, Shadow Lord, Moon Touched, Spring Eternal, Yule Legend, Village Hero,
+  Unstoppable Force (STR), Immovable Object (DEF), Swift as Wind (SPD), Deadeye (DEX).
+- **Skills and stats at 100:** Specialist 3 (Silver) · Polymath 6 (Gold) · Living Legend 10 (Crystal) ·
+  Completionist all 25 (Dream).
+- **Highest ascension in one skill:** Ascended 1 (Bronze) · Rising Star 25 (Silver) · Star Bound 75 (Gold) ·
+  Celestial 150 (Crystal) · Transcendent 250 (Dream).
+- **Ascensions across all skills:** Constellation 50 (Silver) · Galaxy 150 (Gold) · Cosmos 300 (Crystal).
+Thresholds sized on the 25 stored /combat profiles (2026-12-03): event masteries reach 100–293 ascensions, most
+players have 2–7 skills at 100. Late batch `skills` waits for app setting `game_stats_synced_at` (first full sync),
+then one silent backfill. No history: unlocks are dated when recorded.
 
 ## Decisions (user, 2026-11-23)
 - **Unit = account** (main + alts via the full `member_alts` closure, no claim needed). Sums are pooled across

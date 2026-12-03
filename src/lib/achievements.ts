@@ -6,6 +6,8 @@
  * characters, levels use the best character. Evaluated once a day by /api/cron/achievements.
  */
 
+import { SKILLS } from '@/lib/game-stats';
+
 export type Tier = 'bronze' | 'silver' | 'gold' | 'crystal' | 'dream';
 
 export type Category =
@@ -18,6 +20,7 @@ export type Category =
   | 'assault'
   | 'loyalty'
   | 'level'
+  | 'skills'
   | 'community'
   | 'journey'
   | 'dream_pass'
@@ -56,7 +59,12 @@ export type Metric =
   | 'pass_level'
   | 'season_top10'
   | 'season_top3'
-  | 'season_top1';
+  | 'season_top1'
+  // In-game skills (members.game_stats, best character of the account per skill)
+  | `skill:${string}`
+  | 'skills_maxed'
+  | 'max_ascension'
+  | 'total_ascensions';
 
 export interface Achievement {
   key: string;
@@ -90,6 +98,7 @@ export const CATEGORIES: Record<Category, string> = {
   assault: 'Assault',
   loyalty: 'Loyalty',
   level: 'Level',
+  skills: 'Skills',
   community: 'Community',
   journey: 'Journey',
   dream_pass: 'Dream Pass',
@@ -115,6 +124,18 @@ function ladder(
     threshold,
   }));
 }
+
+/** Lv 100 per skill/stat (combat has its own CL ladder), Silver each. */
+const SKILL_MASTERS: Achievement[] = SKILLS.filter((s) => s.master).map((s) => ({
+  key: `skill-${s.key}`,
+  category: 'skills' as const,
+  name: s.master!,
+  description: `Reach level 100 in ${s.label}`,
+  tier: 'silver' as const,
+  metric: `skill:${s.key}` as const,
+  threshold: 100,
+}));
+const SKILL_COUNT = SKILLS.length;
 
 export const ACHIEVEMENTS: Achievement[] = [
   ...ladder('contribution', 'gold', 'gold', [
@@ -215,6 +236,25 @@ export const ACHIEVEMENTS: Achievement[] = [
     ['Grandmaster', 2000, 'crystal'],
   ], (t) => `Reach total level ${t.toLocaleString('en-US')}`),
 
+  ...SKILL_MASTERS,
+  ...ladder('skills', 'skills_maxed', 'maxed', [
+    ['Specialist', 3, 'silver'],
+    ['Polymath', 6, 'gold'],
+    ['Living Legend', 10, 'crystal'],
+    ['Completionist', SKILL_COUNT, 'dream'],
+  ], (t) => (t === SKILL_COUNT ? `Reach level 100 in all ${t} skills and stats` : `Reach level 100 in ${t} skills or stats`)),
+  ...ladder('skills', 'max_ascension', 'asc', [
+    ['Ascended', 1, 'bronze'],
+    ['Rising Star', 25, 'silver'],
+    ['Star Bound', 75, 'gold'],
+    ['Celestial', 150, 'crystal'],
+    ['Transcendent', 250, 'dream'],
+  ], (t) => (t === 1 ? 'Ascend a skill or stat (past level 100)' : `Reach ascension ${t} in one skill or stat (1M XP each past level 100)`)),
+  ...ladder('skills', 'total_ascensions', 'ascsum', [
+    ['Constellation', 50, 'silver'],
+    ['Galaxy', 150, 'gold'],
+    ['Cosmos', 300, 'crystal'],
+  ], (t) => `Hold ${t} ascensions across all skills and stats`),
   ...ladder('community', 'bumps', 'bump', [
     ['Bumper', 1, 'bronze'],
     ['Hype Crew', 10, 'silver'],
@@ -313,5 +353,10 @@ export const LATE_BATCHES: Array<{ id: string; keys: string[]; waitFor: string }
     id: 'dream-pass',
     keys: ACHIEVEMENTS.filter((a) => ['discord_level', 'pass_level', 'season_top10', 'season_top3', 'season_top1'].includes(a.metric)).map((a) => a.key),
     waitFor: 'dream_pass_launched_at', // app_settings key set by the first Dream Pass run
+  },
+  {
+    id: 'skills',
+    keys: ACHIEVEMENTS.filter((a) => a.category === 'skills').map((a) => a.key),
+    waitFor: 'game_stats_synced_at', // app_settings key set after the first full game-stats sync
   },
 ];

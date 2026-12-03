@@ -12,6 +12,7 @@
 import { nextRank, rankFor, type Rank } from '@/lib/achievement-ranks';
 import { lifetimeXpByMember } from '@/lib/dream-pass-read';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { parseGameStats, summarize } from '@/lib/game-stats';
 import { ACHIEVEMENTS, ACHIEVEMENT_BY_KEY, LATE_BATCHES, TIERS, grantsTitle, type Achievement, type Metric } from '@/lib/achievements';
 import { chatStats, type ChatStats } from '@/lib/discord-chat';
 import { FIRST_SEASON, LIFETIME, discordLevel, discordXpForLevel, seasonEnd } from '@/lib/dream-pass';
@@ -90,6 +91,7 @@ export interface MemberRow {
   first_seen: string | null;
   current_guild_id: string | null;
   is_active: boolean | null;
+  game_stats: unknown;
 }
 interface LogRow { member_id: string; log_date: string; raids: number | null; gold_donated: number | null; deposits_gold: number | null; met_requirement: boolean | null; guild_id: string | null }
 interface EventRow { type: string; guild_id: string; character_hashed_id: string; item_hashed_id: string | null; created_at: string }
@@ -129,7 +131,7 @@ interface Context {
   networkWeek1?: Map<string, string>;
 }
 
-const MEMBER_COLS = 'id, ign, hashed_id, discord_id, character_id, combat_level, total_level, first_seen, current_guild_id, is_active';
+const MEMBER_COLS = 'id, ign, hashed_id, discord_id, character_id, combat_level, total_level, first_seen, current_guild_id, is_active, game_stats';
 
 export function pickMain(members: MemberRow[]): MemberRow {
   const byAge = members.slice().sort((a, b) => (a.character_id ?? Infinity) - (b.character_id ?? Infinity));
@@ -385,6 +387,13 @@ export function computeMetrics(ctx: Context, acc: Account): Map<Metric, MetricVa
 
   m.set('combat_level', plain(Math.max(0, ...acc.members.map((x) => x.combat_level ?? 0))));
   m.set('total_level', plain(Math.max(0, ...acc.members.map((x) => x.total_level ?? 0))));
+
+  // In-game skills: best character per skill (members.game_stats, daily sync). No history → unlock "now".
+  const skills = summarize(acc.members.map((x) => parseGameStats(x.game_stats)));
+  for (const [key, v] of Array.from(skills.best)) m.set(`skill:${key}`, plain(v.level));
+  m.set('skills_maxed', plain(skills.maxed));
+  m.set('max_ascension', plain(skills.maxAscension));
+  m.set('total_ascensions', plain(skills.totalAscensions));
 
   const discord = new Set(acc.discordIds);
   m.set('bumps', series(ctx.bumps

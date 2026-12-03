@@ -1,5 +1,6 @@
 'use client';
 
+import { AscensionBadge } from '@/components/skills/ascension-badge';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { AccountCharacter } from '@/contexts/AuthContext';
@@ -460,7 +461,7 @@ function Workbench({
   const petMastery = profile.skills?.['pet-mastery']?.level ?? settings.petMastery ?? 0;
   const needsResync = !profile.skills;
   const combatXp = profile.skills?.combat?.experience ?? 0;
-  const ascension = ascensionLevel(combatXp, profile.skills?.combat?.level ?? 0);
+  const combatLevel = profile.skills?.combat?.level ?? 0;
 
   /* ── pet ── */
   const profilePet = profile.equipped_pet;
@@ -629,7 +630,7 @@ function Workbench({
             {profile.ign}{' '}
             <span className="text-muted-foreground font-normal">
               · {prettyClass(profile.character_class)} · CL {char.combatLevel}
-              {ascension > 0 && <AscensionBadge level={ascension} xp={combatXp} />}
+              <AscensionBadge level={combatLevel} xp={combatXp} className="ml-1.5" />
               {needsResync && <span className="text-amber-400" title="Estimated from stat levels until synced"> (est.)</span>}
               {' '}· Pet mastery {petMastery}
             </span>
@@ -820,40 +821,6 @@ function Workbench({
         characterClass={profile.character_class}
       />
     </div>
-  );
-}
-
-/** XP needed for level 100 (same curve as dungeoneering). */
-const LEVEL_100_XP = 16_310_118;
-/** Level 100 = ascension 1, then +1 per 1M combat XP. */
-function ascensionLevel(xp: number, level: number) {
-  if (level < 100) return 0;
-  return Math.floor(Math.max(0, xp - LEVEL_100_XP) / 1_000_000) + 1;
-}
-
-/** In-game style ascension mark: three orange stars shrinking down a diagonal, then the level. */
-function AscensionBadge({ level, xp }: { level: number; xp: number }) {
-  const intoNext = Math.max(0, xp - LEVEL_100_XP) % 1_000_000;
-  const star = (cx: number, cy: number, r: number) => {
-    const pts = Array.from({ length: 10 }, (_, i) => {
-      const a = (Math.PI / 5) * i - Math.PI / 2;
-      const rr = i % 2 === 0 ? r : r * 0.45;
-      return `${(cx + rr * Math.cos(a)).toFixed(2)},${(cy + rr * Math.sin(a)).toFixed(2)}`;
-    });
-    return <polygon points={pts.join(' ')} />;
-  };
-  return (
-    <span
-      className="inline-flex items-center gap-0.5 ml-1.5 align-middle text-orange-400 font-semibold"
-      title={`Ascension ${level} · ${(intoNext / 1_000_000 * 100).toFixed(0)}% to ${level + 1}`}
-    >
-      <svg viewBox="0 0 16 16" className="h-4 w-4 fill-orange-400" aria-hidden>
-        {star(5.5, 5.5, 5)}
-        {star(11.2, 10, 3)}
-        {star(14, 14, 1.9)}
-      </svg>
-      <span className="text-sm">{level}</span>
-    </span>
   );
 }
 

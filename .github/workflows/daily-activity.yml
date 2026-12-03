@@ -56,6 +56,19 @@ jobs:
           echo "Response: $body"
           echo "HTTP status: $http_code"
 
+      - name: Sync in-game skills + stats
+        if: ${{ github.event.inputs.run_backfill != 'true' }}
+        run: |
+          echo "Syncing skills + stats..."
+          response=$(curl -s -L -w "\n%{http_code}" -X POST "${{ secrets.SITE_URL }}/api/cron/game-stats" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+          http_code=$(echo "$response" | tail -1)
+          body=$(echo "$response" | head -n -1)
+          echo "Response: $body"
+          echo "HTTP status: $http_code"
+
       - name: Evaluate achievements
         if: ${{ github.event.inputs.run_backfill != 'true' }}
         run: |
