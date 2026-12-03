@@ -110,7 +110,9 @@ export function buildDigest(people: Person[], day: string): string[] {
   const sorted = people.slice().sort((a, b) => tierRank(b.achievements[0]!) - tierRank(a.achievements[0]!) || a.ign.localeCompare(b.ign));
   return [
     `## 🏆 Hall of Fame · ${day}`,
-    ...sorted.map((p) => `${personHead(p)}\n${p.achievements.map(badge).join(' · ')}`),
+    '-# New 🥈 Silver+ achievements since the last post. Type **/achievements** to see yours.',
+    // One line per achievement with what it was for: names alone ("Number One") don't say much.
+    ...sorted.map((p) => `${personHead(p)}\n${p.achievements.map((a) => `${TIERS[a.tier].emoji} **${a.name}** — ${a.description}`).join('\n')}`),
   ];
 }
 

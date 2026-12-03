@@ -81,7 +81,8 @@ export const LIFETIME = 'lifetime';
 /** First monthly season. Source data starts at the end of November 2025, so earlier XP counts for lifetime only. */
 export const FIRST_SEASON = '2025-12';
 /** Days after the month ends before a season is frozen and announced. */
-export const FINALIZE_GRACE_DAYS = 2;
+/** Fallback only: seasons normally freeze as soon as their last game day is logged. */
+export const FINALIZE_GRACE_DAYS = 3;
 
 export const seasonOf = (date: string) => date.slice(0, 7);
 export const currentSeason = (now = new Date()) => now.toISOString().slice(0, 7);

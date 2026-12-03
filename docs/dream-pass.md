@@ -95,7 +95,7 @@ The old ladder (100 / 300 / 600 / 1,000 / 1,500, achievements only) had 3 people
 
 ## Season end (1st of the month)
 
-- A season is frozen 2 days after it ends (late logs / wave finalisation): `dream_pass_seasons` stores the top 10
+- A season is frozen as soon as its last game day is in `daily_logs` (the 11:48 run on the 1st; fallback 3 days after it ends): `dream_pass_seasons` stores the top 10
   (ties at place 10 included) and the rows are never rewritten. Then a #hall-of-fame post: top 10, how many reached
   level 20, total XP earned.
 - **Season Champion** role: the top 10 of the newest frozen season, until the next one is frozen. Created by

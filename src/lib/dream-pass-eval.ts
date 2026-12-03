@@ -396,12 +396,23 @@ async function recordMilestones(supabase: SupabaseClient, mains: ScoreRow[], sil
 }
 
 
-/** Freeze seasons that ended FINALIZE_GRACE_DAYS ago. At launch, old seasons are frozen already announced. */
+/**
+ * Freeze a season once its last game day is in daily_logs. Game days are labelled by their start
+ * (Nov 30 = Nov 30 11:50 → Dec 1 11:50 UTC), so the Dec 1 11:48 run already holds all of November;
+ * chat is polled at the start of the same run, bumps/kudos/waves are real-time. If the daily fetch
+ * stalls, freeze anyway FINALIZE_GRACE_DAYS after the month ends. At launch, old seasons are frozen
+ * already announced.
+ */
 async function finalizeSeasons(supabase: SupabaseClient, rows: ScoreRow[], frozen: Set<string>, accounts: Account[], launch: boolean): Promise<string[]> {
   const today = new Date().toISOString().slice(0, 10);
+  const { data: lastLog } = await supabase.from('daily_logs').select('log_date').order('log_date', { ascending: false }).limit(1).maybeSingle();
+  const lastLogged = (lastLog?.log_date as string | undefined) ?? '';
   const accByKey = new Map(accounts.map((a) => [a.key, a]));
   const done: string[] = [];
-  const due = Array.from(new Set(rows.map((r) => r.season))).filter((s) => s !== LIFETIME && !frozen.has(s) && addDays(seasonEnd(s), FINALIZE_GRACE_DAYS) <= today).sort();
+  const due = Array.from(new Set(rows.map((r) => r.season)))
+    .filter((s) => s !== LIFETIME && !frozen.has(s) && seasonEnd(s) <= today)
+    .filter((s) => lastLogged >= addDays(seasonEnd(s), -1) || addDays(seasonEnd(s), FINALIZE_GRACE_DAYS) <= today)
+    .sort();
   for (const season of due) {
     const mains = rows.filter((r) => r.season === season && r.is_main && r.xp > 0).sort((a, b) => b.xp - a.xp);
     const standings: Standing[] = [];
