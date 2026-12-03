@@ -1,9 +1,8 @@
 /**
- * Achievements on Discord (step 9, D3): the #hall-of-fame feed and the /me line.
+ * Achievements on Discord (step 9, D3): the launch post and the /me line.
  *  - One launch post after the silent backfill (rarest unlocks so far).
- *  - One digest per day: unlocks not yet announced, Silver and up, grouped by person.
- *    Bronze is site-only and gets marked announced without a post.
- * Unbound or paused feed = everything pending is marked announced, so nothing piles up.
+ *  - Daily unlocks go into the combined #hall-of-fame digest (src/lib/hall-of-fame-discord.ts),
+ *    posted by the dream-pass cron.
  * Discord-facing text points to /me, not the website (Discord is core).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -19,9 +18,9 @@ const PAGE = 1000;
 const tierRank = (a: Achievement) => TIERS[a.tier].rank;
 
 interface Row { member_id: string; achievement_key: string; unlocked_at: string }
-interface Person { ign: string; mention: string | null; title: string | null; achievements: Achievement[] }
+export interface Person { ign: string; discord: string | null; mention: string | null; title: string | null; achievements: Achievement[] }
 
-async function unlockRows(supabase: SupabaseClient, filter: 'unannounced' | 'all'): Promise<Row[]> {
+export async function unlockRows(supabase: SupabaseClient, filter: 'unannounced' | 'all'): Promise<Row[]> {
   const out: Row[] = [];
   for (let from = 0; ; from += PAGE) {
     let q = supabase.from('achievement_unlocks').select('member_id, achievement_key, unlocked_at').order('member_id').range(from, from + PAGE - 1);
@@ -35,7 +34,7 @@ async function unlockRows(supabase: SupabaseClient, filter: 'unannounced' | 'all
 }
 
 /** Group unlock rows into people (one per account): main IGN, Discord mention, chosen title. */
-async function toPeople(supabase: SupabaseClient, rows: Row[]): Promise<Person[]> {
+export async function toPeople(supabase: SupabaseClient, rows: Row[]): Promise<Person[]> {
   const ids = Array.from(new Set(rows.map((r) => r.member_id)));
   if (!ids.length) return [];
   const keys = await getAccountKeys(supabase, ids);
@@ -75,6 +74,7 @@ async function toPeople(supabase: SupabaseClient, rows: Row[]): Promise<Person[]
     const titleKey = users.map((u) => titleOf.get(u)).find(Boolean);
     return {
       ign: main.ign,
+      discord,
       mention: discord ? `<@${discord}>` : null,
       title: titleKey ? ACHIEVEMENT_BY_KEY.get(titleKey)?.name ?? null : null,
       achievements: Array.from(e.keys).map((k) => ACHIEVEMENT_BY_KEY.get(k)).filter(Boolean).sort((a, b) => tierRank(b!) - tierRank(a!)) as Achievement[],
@@ -106,59 +106,19 @@ export async function buildLaunchPost(supabase: SupabaseClient): Promise<string[
   ];
 }
 
-export function buildDigest(people: Person[], day: string): string[] {
-  const sorted = people.slice().sort((a, b) => tierRank(b.achievements[0]!) - tierRank(a.achievements[0]!) || a.ign.localeCompare(b.ign));
-  return [
-    `## 🏆 Hall of Fame · ${day}`,
-    '-# New 🥈 Silver+ achievements since the last post. Type **/achievements** to see yours.',
-    // One line per achievement with what it was for: names alone ("Number One") don't say much.
-    ...sorted.map((p) => `${personHead(p)}\n${p.achievements.map((a) => `${TIERS[a.tier].emoji} **${a.name}** — ${a.description}`).join('\n')}`),
-  ];
-}
-
 export interface FeedResult {
   launch?: PublishResult | 'skipped';
-  digest?: PublishResult | 'nothing' | 'unbound';
-  announced: number;
 }
 
-/** Launch post (once) + today's digest. Call after runAchievements. */
-export async function postHallOfFame(supabase: SupabaseClient, day: string): Promise<FeedResult> {
+/** Launch post (once). Daily unlocks are posted by the combined digest. Call after runAchievements. */
+export async function postHallOfFame(supabase: SupabaseClient): Promise<FeedResult> {
   const row = await getLiveRow(supabase, HALL_OF_FAME_KEY);
-  const live = !!row?.enabled;
-  const out: FeedResult = { announced: 0 };
-
-  if (live) {
-    const { data } = await supabase.from('app_settings').select('value').eq('key', LAUNCH_POST_SETTING).maybeSingle();
-    if (!data?.value) {
-      out.launch = await publishLive(supabase, HALL_OF_FAME_KEY, textPayloads(await buildLaunchPost(supabase)), { mode: 'append', force: true });
-      if (out.launch.ok) await setSetting(supabase, LAUNCH_POST_SETTING, new Date().toISOString());
-    } else out.launch = 'skipped';
-  }
-
-  const pending = await unlockRows(supabase, 'unannounced');
-  if (!pending.length) {
-    out.digest = 'nothing';
-    return out;
-  }
-  const show = pending.filter((r) => {
-    const a = ACHIEVEMENT_BY_KEY.get(r.achievement_key);
-    return a && tierRank(a) >= TIERS.silver.rank;
-  });
-
-  if (live && show.length) {
-    const people = await toPeople(supabase, show);
-    out.digest = await publishLive(supabase, HALL_OF_FAME_KEY, textPayloads(buildDigest(people, day)), { mode: 'append', force: true });
-    if (!out.digest.ok) return out; // retry tomorrow
-  } else out.digest = live ? 'nothing' : 'unbound';
-
-  const now = new Date().toISOString();
-  const ids = Array.from(new Set(pending.map((r) => r.member_id)));
-  for (let i = 0; i < ids.length; i += 200) {
-    await supabase.from('achievement_unlocks').update({ announced_at: now }).in('member_id', ids.slice(i, i + 200)).is('announced_at', null);
-  }
-  out.announced = pending.length;
-  return out;
+  if (!row?.enabled) return {};
+  const { data } = await supabase.from('app_settings').select('value').eq('key', LAUNCH_POST_SETTING).maybeSingle();
+  if (data?.value) return { launch: 'skipped' };
+  const launch = await publishLive(supabase, HALL_OF_FAME_KEY, textPayloads(await buildLaunchPost(supabase)), { mode: 'append', force: true });
+  if (launch.ok) await setSetting(supabase, LAUNCH_POST_SETTING, new Date().toISOString());
+  return { launch };
 }
 
 /** Short line for the Discord /me embed. Reads stored unlocks only (cheap). */

@@ -96,7 +96,7 @@ export const STATIC_DEFS: LiveDef[] = [
   {
     key: HALL_OF_FAME_KEY,
     label: 'Hall of fame',
-    description: "Daily digest of Silver+ achievement unlocks and Dream Pass level milestones, monthly Dream Pass results (plus one launch post each). New posts each day; earlier ones stay. Bind to the new #hall-of-fame channel.",
+    description: "One daily post (achievements Silver+, Dream Pass level-ups + race, new ranks), monthly Season Champions card (plus one launch post each). New posts each day; earlier ones stay. Bind to the new #hall-of-fame channel.",
     channel: null,
     mode: 'append',
     source: 'achievements',

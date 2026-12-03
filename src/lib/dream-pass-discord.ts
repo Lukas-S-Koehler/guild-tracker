@@ -1,8 +1,8 @@
 /**
  * Dream Pass on Discord (step 15): posts to #hall-of-fame (live key `hall-of-fame`, append):
  *  - one launch post (how to earn, last month's champions, this month's top 5),
- *  - season-end post when a season is frozen (top 10 = Season Champions),
- *  - daily level milestones (5 / 10 / 15 / 20) of the running season.
+ *  - season-end champions card when a season is frozen (top 10 = Season Champions),
+ *  - the combined daily digest (achievements, level milestones, ranks): src/lib/hall-of-fame-discord.ts.
  * Unbound or paused feed = pending items are marked announced so nothing piles up.
  * Discord-facing texts point to /pass, not the website (Discord is core).
  */
@@ -12,6 +12,7 @@ import { HALL_OF_FAME_KEY } from '@/lib/live-messages';
 import { FIRST_SEASON, LIFETIME, MAX_LEVEL, PASS_SOURCES, SOURCE_ORDER, currentSeason, seasonLabel, xpForLevel } from '@/lib/dream-pass';
 import { PASS_LAUNCH_POST_SETTING } from '@/lib/dream-pass-settings';
 import type { Standing } from '@/lib/dream-pass-read';
+import { COLORS, clampLines, embedPayloads, postDailyHallOfFame, type DigestResult, type Embed } from '@/lib/hall-of-fame-discord';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -56,30 +57,31 @@ export async function buildLaunchPost(supabase: SupabaseClient): Promise<string[
   ];
 }
 
-export function buildSeasonPost(season: string, standings: Standing[], stats: { players: number; maxed: number; total: number }): string[] {
-  return [
-    `# 🏆 ${seasonLabel(season)} · Dream Pass results`,
-    `**${fmt(stats.players)}** players earned **${fmt(stats.total)} XP** together${stats.maxed ? ` · **${stats.maxed}** reached level ${MAX_LEVEL}` : ''}.`,
-    '',
-    '### Season Champions',
-    ...standingLines(standings),
-    '',
-    '-# The champions hold the Season Champion role until next season ends. A new season has started: **/pass** shows yours.',
+/** Season-end champions card: podium, places 4–10, season stats. */
+export function buildSeasonPost(season: string, standings: Standing[], stats: { players: number; maxed: number; total: number }): Embed[] {
+  const podium = standings.filter((s) => s.place <= 3);
+  const rest = standings.filter((s) => s.place > 3);
+  const lines = [
+    ...podium.map((s) => `${MEDALS[s.place - 1]} ${who(s.ign, s.discord_id)}\n-# Lv ${s.level} · ${fmt(s.xp)} XP`),
+    ...(rest.length ? ['', ...rest.map((s) => `\`${String(s.place).padStart(2, ' ')}\` **${s.ign}**${s.discord_id ? ` <@${s.discord_id}>` : ''} · Lv ${s.level} · ${fmt(s.xp)} XP`)] : []),
   ];
-}
-
-export function buildMilestones(rows: Array<{ level: number; ign: string; discord: string | null }>): string[] {
-  const levels = Array.from(new Set(rows.map((r) => r.level))).sort((a, b) => b - a);
-  return [
-    `## 🌌 Dream Pass · ${seasonLabel(currentSeason())}`,
-    ...levels.map((l) => `${l === MAX_LEVEL ? '👑' : '⬆️'} **Level ${l}** · ${rows.filter((r) => r.level === l).map((r) => who(r.ign, r.discord)).join(', ')}`),
-  ];
+  return [{
+    title: `🏆 ${seasonLabel(season)} · Season Champions`,
+    description: clampLines(lines),
+    color: COLORS.gold,
+    fields: [
+      { name: 'Players', value: fmt(stats.players), inline: true },
+      { name: 'XP earned', value: fmt(stats.total), inline: true },
+      { name: `Reached Lv ${MAX_LEVEL}`, value: fmt(stats.maxed), inline: true },
+    ],
+    footer: { text: 'Champions hold the Season Champion role until next season ends · New season started: /pass' },
+  }];
 }
 
 export interface PassFeedResult {
   launch?: PublishResult | 'skipped';
   seasons: Array<{ season: string; result: PublishResult | 'unbound' }>;
-  milestones?: PublishResult | 'nothing' | 'unbound';
+  daily?: DigestResult;
 }
 
 /** Launch post (once), season-end posts, today's milestones. Call after runDreamPass. */
@@ -104,31 +106,14 @@ export async function postDreamPass(supabase: SupabaseClient): Promise<PassFeedR
     if (live) {
       const { data: rows } = await supabase.from('dream_pass_scores').select('xp, level').eq('season', s.season).eq('is_main', true).gt('xp', 0);
       const stats = { players: rows?.length ?? 0, maxed: (rows ?? []).filter((r) => r.level >= MAX_LEVEL).length, total: (rows ?? []).reduce((a, r) => a + r.xp, 0) };
-      result = await publishLive(supabase, HALL_OF_FAME_KEY, textPayloads(buildSeasonPost(s.season as string, (s.standings ?? []) as Standing[], stats)), { mode: 'append', force: true });
+      result = await publishLive(supabase, HALL_OF_FAME_KEY, embedPayloads(buildSeasonPost(s.season as string, (s.standings ?? []) as Standing[], stats)), { mode: 'append', force: true });
       if (!result.ok) { out.seasons.push({ season: s.season as string, result }); continue; } // retry tomorrow
     }
     await supabase.from('dream_pass_seasons').update({ announced_at: now }).eq('season', s.season);
     out.seasons.push({ season: s.season as string, result });
   }
 
-  // Milestones.
-  const { data: pending } = await supabase.from('dream_pass_milestones').select('season, account_key, level, member_id').is('announced_at', null);
-  if (!pending?.length) {
-    out.milestones = 'nothing';
-    return out;
-  }
-  if (live) {
-    // Only the highest new level per person.
-    const best = new Map<string, { level: number; member_id: string }>();
-    for (const p of pending) {
-      const b = best.get(p.account_key);
-      if (!b || p.level > b.level) best.set(p.account_key, { level: p.level, member_id: p.member_id });
-    }
-    const names = await mainsOf(supabase, Array.from(best.values()).map((b) => b.member_id));
-    const rows = Array.from(best.values()).map((b) => ({ level: b.level, ign: names.get(b.member_id)?.ign ?? '?', discord: names.get(b.member_id)?.discord ?? null }));
-    out.milestones = await publishLive(supabase, HALL_OF_FAME_KEY, textPayloads(buildMilestones(rows)), { mode: 'append', force: true });
-    if (!out.milestones.ok) return out;
-  } else out.milestones = 'unbound';
-  await supabase.from('dream_pass_milestones').update({ announced_at: now }).is('announced_at', null);
+  // Daily digest: achievements, level milestones, new ranks (one post).
+  out.daily = await postDailyHallOfFame(supabase);
   return out;
 }

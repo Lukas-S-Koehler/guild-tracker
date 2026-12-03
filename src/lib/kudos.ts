@@ -14,7 +14,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getActiveClaim } from '@/lib/account-service';
 import { getAccountKeys, getAccountMemberIds } from '@/lib/alt-graph';
-import { getLiveRow, publishLive, textPayloads, type LivePayload, type PublishResult } from '@/lib/discord-live';
+import { clampLines, embedPayloads, getLiveRow, publishLive, type LivePayload, type PublishResult } from '@/lib/discord-live';
 import { GUIDE_SITE_URL } from '@/lib/game-guide';
 
 export const KUDOS_PER_WEEK = 3;
@@ -269,8 +269,7 @@ export async function buildWeeklyShoutout(supabase: SupabaseClient, weekStart: s
   const end = start + 6 * 86_400;
   const givers = new Set(rows.map((r) => r.giver_user_id)).size;
   const lines = [
-    `# 💎 Kudos of the week · <t:${start}:d> – <t:${end}:d>`,
-    `**${rows.length}** kudos from **${givers}** member${givers === 1 ? '' : 's'} to **${entries.length}**. Thank you for looking out for each other.`,
+    `<t:${start}:d> – <t:${end}:d> · **${rows.length}** kudos from **${givers}** member${givers === 1 ? '' : 's'} to **${entries.length}**. Thank you for looking out for each other.`,
   ];
 
   // Top 3 places (ties share a place), up to 2 reasons each.
@@ -293,8 +292,12 @@ export async function buildWeeklyShoutout(supabase: SupabaseClient, weekStart: s
     }
     if (rest.length > 25) lines.push(`-# …and ${rest.length - 25} more.`);
   }
-  lines.push('', `-# Give kudos with \`/kudos give\` or the 💎 button on any profile (${GUIDE_SITE_URL.replace(/^https?:\/\//, '')}/p/…) · ${KUDOS_PER_WEEK} per week.`);
-  return textPayloads(lines);
+  return embedPayloads([{
+    title: '💎 Kudos of the week',
+    description: clampLines(lines),
+    color: 0x22d3ee,
+    footer: { text: `Give kudos with /kudos give or the 💎 button on any profile (${GUIDE_SITE_URL.replace(/^https?:\/\//, '')}/p/…) · ${KUDOS_PER_WEEK} per week` },
+  }]);
 }
 
 /** Last completed week (Monday). */

@@ -97,6 +97,56 @@ export function textPayloads(lines: string[], opts: { pingUsers?: boolean } = {}
   }));
 }
 
+// ─── Embeds ──────────────────────────────────────────────────────────────────
+
+export interface Embed {
+  title?: string;
+  description?: string;
+  color?: number;
+  fields?: Array<{ name: string; value: string; inline?: boolean }>;
+  footer?: { text: string };
+}
+
+/** Join lines up to `max` chars; the rest becomes "…and N more". */
+export function clampLines(lines: string[], max = 4000): string {
+  const out: string[] = [];
+  let size = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const add = lines[i]!.length + 1;
+    if (size + add > max - 40) {
+      const left = lines.slice(i).filter((l) => l.trim() && !l.startsWith('-#')).length;
+      if (left) out.push(`-# …and ${left} more`);
+      break;
+    }
+    out.push(lines[i]!);
+    size += add;
+  }
+  return out.join('\n').trim();
+}
+
+const embedSize = (e: Embed) =>
+  (e.title?.length ?? 0) + (e.description?.length ?? 0) + (e.footer?.text.length ?? 0) +
+  (e.fields ?? []).reduce((s, f) => s + f.name.length + f.value.length, 0);
+
+/** Pack embeds into messages (max 10 per message, 6000 chars total each). No pings. */
+export function embedPayloads(embeds: Embed[]): LivePayload[] {
+  const out: LivePayload[] = [];
+  let cur: Embed[] = [];
+  let size = 0;
+  for (const e of embeds) {
+    const s = embedSize(e);
+    if (cur.length && (cur.length >= 10 || size + s > 5800)) {
+      out.push({ embeds: cur, allowed_mentions: { parse: [] } });
+      cur = [];
+      size = 0;
+    }
+    cur.push(e);
+    size += s;
+  }
+  if (cur.length) out.push({ embeds: cur, allowed_mentions: { parse: [] } });
+  return out;
+}
+
 export async function getLiveRow(supabase: SupabaseClient, key: string): Promise<LiveRow | null> {
   const { data } = await supabase.from(TABLE).select('*').eq('key', key).maybeSingle();
   return (data as LiveRow | null) ?? null;

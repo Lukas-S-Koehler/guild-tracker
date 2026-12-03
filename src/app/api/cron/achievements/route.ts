@@ -6,8 +6,8 @@ import { postHallOfFame } from '@/lib/achievement-discord';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
-// POST /api/cron/achievements — evaluate every account, record new unlocks, then post the
-// #hall-of-fame digest (Silver+). First run ever = silent backfill + one launch post.
+// POST /api/cron/achievements — evaluate every account and record new unlocks. First run ever =
+// silent backfill + one launch post. The #hall-of-fame digest is posted by /api/cron/dream-pass.
 // Runs in the daily-activity workflow after the activity check. Body { dry_run: true } previews.
 export async function POST(req: NextRequest) {
   const authHeader = req.headers.get('Authorization');
@@ -21,9 +21,8 @@ export async function POST(req: NextRequest) {
     const run = await runAchievements(supabase, { dryRun });
     const summary = { accounts: run.accounts, new_unlocks: run.new_unlocks, backfill: run.backfill, by_tier: run.by_tier };
     if (dryRun) return NextResponse.json({ ok: true, dry_run: true, ...summary });
-    // Checked game day = yesterday (UTC).
-    const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-    const feed = await postHallOfFame(supabase, day);
+    // Launch post only; the daily unlocks go out with the dream-pass cron's combined digest.
+    const feed = await postHallOfFame(supabase);
     return NextResponse.json({ ok: true, ...summary, feed });
   } catch (err) {
     console.error('[cron/achievements]', err);
