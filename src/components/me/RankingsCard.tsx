@@ -89,7 +89,7 @@ export default function RankingsCard({ src = '/api/me/rankings' }: { src?: strin
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <p className="text-sm font-medium flex items-center gap-1.5"><Swords className="h-3.5 w-3.5 text-muted-foreground" />Assault</p>
-                <Link href="/assault/leaderboard" className="text-xs text-muted-foreground hover:text-foreground">Leaderboard →</Link>
+                <Link href="/leaderboard?board=assault" className="text-xs text-muted-foreground hover:text-foreground">Leaderboard →</Link>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <RankCell

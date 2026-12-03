@@ -99,7 +99,7 @@ export default function AssaultStatsPage() {
         </div>
         <div className="flex items-center gap-2">
           <Link href="/assault/conquest"><Button variant="outline" size="sm"><Globe className="h-4 w-4 mr-1" />All locations</Button></Link>
-          <Link href="/assault/leaderboard"><Button variant="outline" size="sm"><Trophy className="h-4 w-4 mr-1" />Leaderboard</Button></Link>
+          <Link href="/leaderboard?board=assault"><Button variant="outline" size="sm"><Trophy className="h-4 w-4 mr-1" />Leaderboard</Button></Link>
           <select
             className="border rounded px-2 py-1 text-sm bg-background"
             value={data?.season ?? ''}
@@ -210,7 +210,7 @@ export default function AssaultStatsPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base"><Trophy className="h-4 w-4" />Top assaulters — Season {data.season}</CardTitle>
-              <CardDescription>Top 10 by XP. <Link href="/assault/leaderboard" className="underline">Full leaderboard →</Link></CardDescription>
+              <CardDescription>Top 10 by XP. <Link href="/leaderboard?board=assault" className="underline">Full leaderboard →</Link></CardDescription>
             </CardHeader>
             <CardContent>
               <div className="overflow-x-auto">

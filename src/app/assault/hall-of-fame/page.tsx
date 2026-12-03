@@ -255,7 +255,7 @@ export default function HallOfFamePage() {
                   </details>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  <Link href="/assault/leaderboard" className="underline">Full leaderboard →</Link>
+                  <Link href="/leaderboard?board=assault" className="underline">Full leaderboard →</Link>
                 </p>
               </>
             )}

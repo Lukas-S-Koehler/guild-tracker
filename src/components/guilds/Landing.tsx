@@ -87,7 +87,7 @@ export default function Landing() {
             </ul>
             <div className="border-t pt-3">
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                <Link href="/assault/leaderboard" className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
+                <Link href="/leaderboard?board=assault" className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
                   <Medal className="h-3.5 w-3.5" />Assault leaderboard
                 </Link>
                 <Link href="/assault/hall-of-fame" className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">

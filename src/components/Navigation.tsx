@@ -103,7 +103,7 @@ export default function Navigation() {
         {
           title: 'Rankings',
           items: [
-            { href: '/assault/leaderboard', label: 'Leaderboard', desc: 'Member assault rankings', icon: Medal },
+            { href: '/leaderboard?board=assault', label: 'Leaderboard', desc: 'Member assault rankings', icon: Medal },
             { href: '/assault/hall-of-fame', label: 'Hall of fame', desc: 'Best finishes, all-time top', icon: Crown },
           ],
         },

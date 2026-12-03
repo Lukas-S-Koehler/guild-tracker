@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { profilePath } from '@/lib/profile-path';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -11,11 +12,12 @@ import { Loader2, Copy, Check } from 'lucide-react';
 import { formatGold, getRankEmoji, formatLeaderboard, copyToClipboard } from '@/lib/utils';
 import { useApiClient } from '@/lib/api-client';
 import { SkillBoard } from '@/components/leaderboard/skill-board';
+import { AssaultBoard } from '@/components/leaderboard/assault-board';
 import { NetworkBoard, ViewToggle, prettyClass, useNetworkBoards, type BoardView, type NetworkBoardKey } from '@/components/leaderboard/network-boards';
 
 type Period = 'week' | 'month' | 'all';
 type Filter = 'all' | 'non-locked' | 'locked';
-type Board = 'activity' | 'skills' | NetworkBoardKey;
+type Board = 'activity' | 'skills' | 'assault' | NetworkBoardKey;
 
 interface Guild {
   id: string;
@@ -43,6 +45,14 @@ interface LeaderboardEntry {
 }
 
 export default function LeaderboardPage() {
+  return (
+    <Suspense fallback={null}>
+      <LeaderboardInner />
+    </Suspense>
+  );
+}
+
+function LeaderboardInner() {
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [guilds, setGuilds] = useState<Guild[]>([]);
   const [loading, setLoading] = useState(true);
@@ -53,15 +63,14 @@ export default function LeaderboardPage() {
   const [view, setView] = useState<BoardView>('account');
   const merged = view === 'account';
   const [copied, setCopied] = useState(false);
-  const [board, setBoard] = useState<Board>('pass');
+  // ?board=<key> picks the tab (nav's Assault → Leaderboard, profile skills cards); tab clicks update it.
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const board = (searchParams.get('board') as Board | null) ?? 'pass';
+  const setBoard = (b: Board) => router.replace(b === 'pass' ? '/leaderboard' : `/leaderboard?board=${b}`, { scroll: false });
   const [classFilter, setClassFilter] = useState<string>('all');
   const api = useApiClient();
   const network = useNetworkBoards();
-  // ?board=skills (links from profile skills cards)
-  useEffect(() => {
-    const b = new URLSearchParams(window.location.search).get('board');
-    if (b) setBoard(b as Board);
-  }, []);
 
   // Fetch guilds list on mount
   useEffect(() => {
@@ -131,6 +140,7 @@ export default function LeaderboardPage() {
       <Tabs value={board} onValueChange={(v) => setBoard(v as Board)}>
         <TabsList className="h-auto flex-wrap">
           <TabsTrigger value="pass">🎟️ Dream Pass</TabsTrigger>
+          <TabsTrigger value="assault">⚔️ Assault</TabsTrigger>
           <TabsTrigger value="activity">🏆 Activity</TabsTrigger>
           <TabsTrigger value="discord">💬 Discord level</TabsTrigger>
           <TabsTrigger value="streak">🔥 Streak</TabsTrigger>
@@ -143,6 +153,8 @@ export default function LeaderboardPage() {
 
       {board === 'skills' ? (
         <SkillBoard />
+      ) : board === 'assault' ? (
+        <AssaultBoard />
       ) : board !== 'activity' ? (
         <NetworkBoard board={board} data={network.data} error={network.error} view={view} onViewChange={setView} />
       ) : (

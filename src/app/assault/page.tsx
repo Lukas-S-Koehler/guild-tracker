@@ -188,7 +188,7 @@ function GuildHero({ g, standings, nowMs }: { g: GuildSummary; standings: Standi
         </div>
 
         <div className="flex gap-2 flex-wrap">
-          <Link href="/assault/leaderboard"><Button size="sm"><Medal className="h-4 w-4 mr-1" />Member leaderboard</Button></Link>
+          <Link href="/leaderboard?board=assault"><Button size="sm"><Medal className="h-4 w-4 mr-1" />Member leaderboard</Button></Link>
           <Link href="/assault/stats"><Button size="sm" variant="outline"><BarChart3 className="h-4 w-4 mr-1" />Season stats</Button></Link>
           {assaulter && <Link href="/assault/checklist"><Button size="sm" variant="outline"><CheckSquare className="h-4 w-4 mr-1" />Checklist</Button></Link>}
           <Link href="/assault/roster"><Button size="sm" variant="outline"><Users className="h-4 w-4 mr-1" />Roster</Button></Link>
@@ -226,7 +226,7 @@ export default function AssaultLandingPage() {
     ...(assaulter ? [{ href: '/me/assault', icon: Swords, title: 'My assault', desc: 'Your season, waves, ranks, loadout.' }] : []),
     { href: '/assault/stats', icon: BarChart3, title: 'Stats', desc: 'Season standing, member leaderboards.' },
     { href: '/assault/hall-of-fame', icon: Crown, title: 'Hall of Fame', desc: 'Best finishes, all-time top assaulters.' },
-    { href: '/assault/leaderboard', icon: Medal, title: 'Leaderboard', desc: 'Member assault rankings.' },
+    { href: '/leaderboard?board=assault', icon: Medal, title: 'Leaderboard', desc: 'Member assault rankings.' },
     { href: '/assault/conquest', icon: Globe, title: 'Conquest', desc: 'Every location, every guild.' },
     { href: '/assault/locations', icon: MapPin, title: 'Locations', desc: 'Enemies, drops, gold per hour.' },
     ...(assaulter

@@ -169,8 +169,12 @@ export async function fetchLeaderboard({
 
   // Fetch alt classes for market-locked annotation (named/untracked alts have hashed_id but no members row)
   // We only annotate tracked alt member classes here; untracked ones lack class info.
+  // Locked / Non-Locked filter works per character: an account row only sums the characters
+  // that match (Market-Locked = only its Banished/Cursed characters' numbers). Linking above
+  // still uses every character so the account grouping stays the same.
+  const pool = filter === 'all' ? entries : entries.filter((e) => matchesFilter(e.class, filter));
   const groups = new Map<string, LeaderboardRow[]>();
-  for (const entry of entries) {
+  for (const entry of pool) {
     const canonical = find(entry.id);
     const group = groups.get(canonical) ?? [];
     group.push(entry);
@@ -199,12 +203,14 @@ export async function fetchLeaderboard({
         namedAltsMap.set(link.alt_hashed_id, link.alt_ign);
       }
     }
-    const namedAltIgns = Array.from(namedAltsMap.values());
+    // Untracked alts have no class or numbers; only list them on the unfiltered board.
+    const namedAltIgns = filter === 'all' ? Array.from(namedAltsMap.values()) : [];
     const altLockedCount = alts.filter((a) => isMarketLocked(a.class)).length;
 
     return {
       ...main,
-      class: mainClass.has(canonicalId) ? (mainClass.get(canonicalId) ?? main.class) : main.class,
+      // Filtered boards show the matching character's own class (the account main may not match).
+      class: filter === 'all' && mainClass.has(canonicalId) ? (mainClass.get(canonicalId) ?? main.class) : main.class,
       total_raids: group.reduce((s, e) => s + (e.total_raids ?? 0), 0),
       total_gold: group.reduce((s, e) => s + (e.total_gold ?? 0), 0),
       activity_score: group.reduce((s, e) => s + (e.activity_score ?? 0), 0),
@@ -215,7 +221,7 @@ export async function fetchLeaderboard({
     };
   });
 
-  const filtered = merged_entries.filter((e) => matchesFilter(e.class, filter, cls));
+  const filtered = merged_entries.filter((e) => matchesFilter(e.class, 'all', cls));
   filtered.sort((a, b) => b.activity_score - a.activity_score);
   return filtered;
 }

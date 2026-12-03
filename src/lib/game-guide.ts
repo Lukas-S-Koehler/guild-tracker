@@ -601,7 +601,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         items: [
           '`/lb` — current Dream activity leaderboard',
           '`/assault lb` — top assaulters',
-          'Web: [Guild Tracker](https://guild-tracker-9ys7.vercel.app/) · [Leaderboard](/leaderboard) · [Assault leaderboard](/assault/leaderboard)',
+          'Web: [Guild Tracker](https://guild-tracker-9ys7.vercel.app/) · [Leaderboard](/leaderboard) · [Assault leaderboard](/leaderboard?board=assault)',
         ],
       },
     ],
