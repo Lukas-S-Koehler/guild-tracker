@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
@@ -34,7 +35,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   <DreamMark className="h-4 w-4" />
                   <span><span className="text-foreground font-medium">Dream Guilds</span> · IdleMMO guild network</span>
                 </span>
-                <span className="text-xs">Fan-made, not affiliated with IdleMMO</span>
+                <span className="text-xs flex items-center gap-3">
+                  <Link href="/giveaways" className="hover:text-foreground">Giveaways</Link>
+                  <span>Fan-made, not affiliated with IdleMMO</span>
+                </span>
               </div>
             </footer>
           </div>

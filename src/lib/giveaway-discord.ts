@@ -14,6 +14,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase-server';
 import { editOriginalInteractionResponse, postToChannelRich } from '@/lib/discord-api';
 import { drandUrl, roundAt, waitForRound } from '@/lib/giveaway-draw';
+import { GUIDE_SITE_URL } from '@/lib/game-guide';
 import {
   CLAIM_HOURS, ID, TRADE_HOURS, canHost, cardPayload, countEntries, dreamCharsOf, finishDice, getChannelPot, getGiveaway, getLastSettings,
   getRules, nextEligible, parseEnds, parsePot, parsePrizes, placeIcon, placeLabel, postCard, potText, prizesText, recentEnded, resolveEmoji,
@@ -779,6 +780,7 @@ function verifyText(g: Giveaway): string {
     '**How the order is made:** seed = sha256(randomness + ":" + giveaway id `' + g.id + '`), then a Fisher–Yates shuffle of the sorted IDs where each step takes a uniform number from sha256(seed + ":" + counter). Winners are the first eligible people in the order, rerolls take the next ones.',
     '',
     `**Drawn order** (first ${Math.min(order.length, 20)}): ${order.slice(0, 20).map((id, k) => `${k + 1}. <@${id}>`).join(' · ')}`,
+    `-# Full order + one-click check in your browser (optional): ${GUIDE_SITE_URL}/giveaways/${shortId(g)}`,
   ].join('\n').slice(0, 2000);
 }
 

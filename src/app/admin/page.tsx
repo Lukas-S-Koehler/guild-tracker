@@ -20,6 +20,7 @@ import RaidRemindersPanel from '@/components/admin/RaidRemindersPanel';
 import AdvertisingPanel from '@/components/admin/AdvertisingPanel';
 import RecruitPanel from '@/components/admin/RecruitPanel';
 import LiveMessagesPanel from '@/components/admin/LiveMessagesPanel';
+import GiveawaysPanel from '@/components/admin/GiveawaysPanel';
 import DataManagementPanel from '@/components/admin/DataManagementPanel';
 import PriceCachePanel from '@/components/admin/PriceCachePanel';
 import PetsPanel from '@/components/admin/PetsPanel';
@@ -130,6 +131,7 @@ const TABS: HubTab[] = [
       { id: 'live', label: 'Live messages', access: 'SUPER', render: () => <LiveMessagesPanel /> },
       { id: 'roles', label: 'Role sync', access: 'SUPER', render: () => <RoleSyncPanel /> },
       { id: 'mapping', label: 'Member mapping', access: 'OFFICER', render: () => <DiscordMappingPanel /> },
+      { id: 'giveaways', label: 'Giveaways', access: 'OFFICER', render: () => <GiveawaysPanel /> },
       { id: 'raids', label: 'Raid reminders', access: 'SUPER', render: () => <RaidRemindersPanel /> },
       { id: 'switches', label: 'Switches', access: 'SUPER', render: () => <DiscordSwitches /> },
       { id: 'ads', label: 'Advertising', access: 'OFFICER', render: () => <AdvertisingPanel /> },

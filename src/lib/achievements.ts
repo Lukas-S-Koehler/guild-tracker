@@ -44,6 +44,9 @@ export type Metric =
   | 'total_level'
   | 'bumps'
   | 'kudos'
+  | 'giveaway_wins'
+  | 'giveaway_doubles'
+  | 'giveaway_rollovers'
   | 'discord_linked'
   | 'claimed'
   | 'moved_up'
@@ -268,6 +271,20 @@ export const ACHIEVEMENTS: Achievement[] = [
     ['Pillar of the Dream', 50, 'crystal'],
     ['Heart of the Dream', 100, 'dream'],
   ], (t) => (t === 1 ? 'Receive kudos from another member' : `Receive ${t} kudos from other members`)),
+  // Giveaways (E3): DreamBot giveaways in #giveaway. A rerolled-away win doesn't count.
+  ...ladder('community', 'giveaway_wins', 'giveaway', [
+    ['Lucky Draw', 1, 'bronze'],
+    ['Fortune Favoured', 5, 'silver'],
+    ['Jackpot Regular', 15, 'gold'],
+  ], (t) => (t === 1 ? 'Win a Dream giveaway' : `Win ${t} Dream giveaways`)),
+  ...ladder('community', 'giveaway_doubles', 'double', [
+    ['Double Trouble', 1, 'silver'],
+    ['Loaded Dice', 3, 'crystal'],
+  ], (t) => (t === 1 ? 'Hit the giveaway Daily Double' : `Hit the giveaway Daily Double ${t} times`)),
+  ...ladder('community', 'giveaway_rollovers', 'rollover', [
+    ['Generous', 1, 'bronze'],
+    ['Philanthropist', 3, 'gold'],
+  ], (t) => (t === 1 ? 'Roll a giveaway prize over to the next giveaway' : `Roll ${t} giveaway prizes over`)),
   // Discord level (step 15): DreamBot's own chat levels, 1 XP per counted message + 1 per bump.
   ...ladder('community', 'discord_level', 'chat', [
     ['Say Hello', 3, 'bronze'],

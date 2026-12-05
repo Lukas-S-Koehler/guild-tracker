@@ -116,6 +116,8 @@ interface Context {
   assault: AssaultRow[];
   bumps: Array<{ discord_id: string | null; member_id: string | null; bumped_at: string }>;
   kudos: Array<{ recipient_member_id: string; created_at: string }>;
+  /** Current giveaway slot holders (E3): discord id, date, Daily Double hit, rolled over. */
+  giveawayWins: Array<{ discord_id: string; date: string; hit: boolean; rolled: boolean }>;
   away: AwayRow[];
   guilds: Map<string, GuildRow>;
   claims: Array<{ user_id: string; member_id: string; reviewed_at: string | null; requested_at: string | null }>;
@@ -180,6 +182,16 @@ async function loadContext(supabase: SupabaseClient, members: MemberRow[], full:
         ...members.map((m) => m.discord_id).filter(Boolean) as string[],
         ...claims.filter((c) => ids.includes(c.member_id)).map((c) => links.find((l) => l.user_id === c.user_id)?.discord_id).filter(Boolean) as string[],
       ]));
+  // Giveaways (E3): only ended ones, winners JSON. Missing table = none yet.
+  const giveawayRows = await fetchAll<{ drawn_at: string | null; winners: Array<{ discord_id: string | null; status: string; dd?: { roll?: number; hit?: boolean } | null }> }>((f, t) =>
+    supabase.from('giveaways').select('drawn_at, winners').eq('status', 'ended').order('id').range(f, t)
+  ).catch(() => []);
+  const giveawayWins = giveawayRows.flatMap((g) =>
+    (g.winners ?? []).filter((w) => w.discord_id).map((w) => ({
+      discord_id: w.discord_id!, date: (g.drawn_at ?? '').slice(0, 10), hit: !!w.dd?.hit, rolled: w.status === 'rolled_over',
+    }))
+  ).filter((w) => w.date);
+
   const [chat, passRows, passSeasons] = await Promise.all([
     discordIds && !discordIds.length ? Promise.resolve(new Map<string, ChatStats>()) : chatStats(supabase, discordIds),
     (full
@@ -215,6 +227,7 @@ async function loadContext(supabase: SupabaseClient, members: MemberRow[], full:
     assault,
     bumps,
     kudos,
+    giveawayWins,
     away,
     guilds: new Map(guilds.map((g) => [g.id, g])),
     claims,
@@ -422,6 +435,11 @@ export function computeMetrics(ctx: Context, acc: Account): Map<Metric, MetricVa
   m.set('kudos', series(ctx.kudos
     .filter((k) => idSet.has(k.recipient_member_id))
     .map((k) => ({ date: dateOf(k.created_at), inc: 1 }))));
+
+  const wins = ctx.giveawayWins.filter((w) => discord.has(w.discord_id));
+  m.set('giveaway_wins', series(wins.map((w) => ({ date: w.date, inc: 1 }))));
+  m.set('giveaway_doubles', series(wins.filter((w) => w.hit).map((w) => ({ date: w.date, inc: 1 }))));
+  m.set('giveaway_rollovers', series(wins.filter((w) => w.rolled).map((w) => ({ date: w.date, inc: 1 }))));
 
   const claim = ctx.claims.filter((c) => idSet.has(c.member_id)).map((c) => c.reviewed_at ?? c.requested_at).sort()[0];
   m.set('claimed', flag(claim ? dateOf(claim) : null, acc.userIds.length > 0));

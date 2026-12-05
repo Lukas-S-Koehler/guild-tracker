@@ -11,7 +11,10 @@ Differences from the draft below:
 - The pot belongs to the **channel** (`giveaway_pot:<channel id>`). It is added to the 1st-place prize of the next giveaway created there, and amounts add up when the item matches (100 + 300 Cooked Sharks = 400 Cooked Sharks).
 - Slot states: `pending` → `claimed` → `sent` → `done` (🤝 trade accepted), or `rolled_over`. Sent slots can still be rerolled (the 24 h trade rule).
 - Rules text lives in `app_settings` `giveaway_rules`. Leadership edits it from 📜 Rules → ✏️.
-- Not built yet: achievements, website page, Admin tab.
+- Achievements (community category): `giveaway-1..3` wins 1/5/15, `double-1..2` Daily Double hits 1/3, `rollover-1..2` rollovers 1/3. A rerolled-away win doesn't count.
+- Website (optional extra, members only): `/giveaways` (running, recent winners, luckiest members; linked in the footer) and `/giveaways/<short id>` (winners, rerolls, full drawn order, **Check it in my browser** recomputes the draw with Web Crypto and compares the randomness with the public drand beacon). `/giveaway verify` links there.
+- Admin → Discord → **Giveaways** (officer+ view, deputy+ edit): running giveaways, prizes still to hand out (over 24 h flagged), rules editor, rolled-over pot per channel. Hosting, rerolls and marking sent stay in Discord.
+- Tested 2026-12-05 against the live DB with a throwaway giveaway (draw, pot merge, host excluded, alt bundle, site views); not yet run in Discord.
 
 ## Official giveaway rules (staff text, the bot enforces them)
 

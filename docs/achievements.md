@@ -106,6 +106,13 @@ Counted **per item**: each item a person contributes to a guild challenge counts
 | kudos-3 | Beloved | 25 | Gold |
 | kudos-4 | Pillar of the Dream | 50 | Crystal |
 | kudos-5 | Heart of the Dream | 100 | Dream |
+| giveaway-1 | Lucky Draw | 1 giveaway win (E3; a rerolled-away win doesn't count) | Bronze |
+| giveaway-2 | Fortune Favoured | 5 | Silver |
+| giveaway-3 | Jackpot Regular | 15 | Gold |
+| double-1 | Double Trouble | 1 Daily Double hit | Silver |
+| double-2 | Loaded Dice | 3 | Crystal |
+| rollover-1 | Generous | 1 prize rolled over | Bronze |
+| rollover-2 | Philanthropist | 3 | Gold |
 | linked | Connected | linked Discord via `/claim` | Bronze |
 | claimed | That's Me | approved account claim | Bronze |
 
