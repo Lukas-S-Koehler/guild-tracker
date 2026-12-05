@@ -542,7 +542,7 @@ async function firePingNow(interaction: Interaction, guildId: string, stepKey: s
       await markSent(guildId, step.id, launchDate, res.messageId);
     }
     await editOriginalInteractionResponse(interaction.application_id, interaction.token, {
-      content: `✅ Fired \`${stepKey}\` for \`${guildId}\`.${msg.targeted ? ` Pinged ${msg.targeted.length} in/maybe player${msg.targeted.length === 1 ? '' : 's'} instead of the role.` : ''}`,
+      content: `✅ Fired \`${stepKey}\` for \`${guildId}\`.${msg.targeted ? ` Pinged ${msg.targeted.length} in/maybe player${msg.targeted.length === 1 ? '' : 's'} ${msg.viaRole ? `via <@&${msg.viaRole}>` : 'by name'} instead of the member role.` : ''}`,
     });
   } catch (err) {
     await editOriginalInteractionResponse(interaction.application_id, interaction.token, {

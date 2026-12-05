@@ -13,6 +13,7 @@ import { createAdminClient } from '@/lib/supabase-server';
 import { getAccountCharacters } from '@/lib/account-service';
 import { RSVP_LABEL, RSVP_STATUSES, rsvpComponents, setRsvp, type RsvpStatus } from '@/lib/assault-rsvp';
 import { refreshRosterBoardSoon } from '@/lib/roster-discord';
+import { syncAssaulterRoleSoon } from '@/lib/assault-ping-role';
 
 const LABEL = RSVP_LABEL;
 export { rsvpComponents };
@@ -84,6 +85,7 @@ async function answerRsvp(guildId: string, waveUnix: number, status: RsvpStatus,
   const targets = status === 'out' ? all : eligible;
   await setRsvp({ guildId, waveUnix, memberIds: targets.map((r) => r.member_id as string), status, source: 'discord', discordId }, supabase);
   refreshRosterBoardSoon(guildId);
+  syncAssaulterRoleSoon(guildId);
   const names = eligible.map((r) => r.ign).join(', ');
   return (
     `${status === 'in' ? '✅' : status === 'maybe' ? '🤔' : '❌'} **${LABEL[status as RsvpStatus]}** for the wave <t:${waveUnix}:R> · ${names}. Change it any time with the buttons or on the assault roster.` +

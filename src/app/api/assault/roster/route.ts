@@ -7,6 +7,7 @@ import { huntingBow } from '@/lib/combat/hunting-gear';
 import { mergeGoals } from '@/lib/roster-goals';
 import { RSVP_STATUSES, nextWaveUnix, setRsvp, type RsvpStatus } from '@/lib/assault-rsvp';
 import { refreshRosterBoardSoon } from '@/lib/roster-discord';
+import { syncAssaulterRoleSoon } from '@/lib/assault-ping-role';
 import { RANK, outranks, rankInGuild, ranksOf } from '@/lib/role-hierarchy';
 
 export const dynamic = 'force-dynamic';
@@ -89,6 +90,7 @@ export async function PATCH(req: NextRequest) {
     if (!wave) return NextResponse.json({ error: 'No upcoming wave scheduled' }, { status: 400 });
     await setRsvp({ guildId: row.guild_id, waveUnix: wave, memberIds: [row.member_id], status: body.rsvp, source: 'web', userId: user.id }, supabase);
     refreshRosterBoardSoon(row.guild_id);
+    syncAssaulterRoleSoon(row.guild_id);
     return NextResponse.json({ ok: true });
   }
 
@@ -130,6 +132,9 @@ export async function PATCH(req: NextRequest) {
 
   const { error } = await supabase.from('assault_roster').update(update).eq('member_id', row.member_id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  if (update.participation) refreshRosterBoardSoon(row.guild_id);
+  if (update.participation) {
+    refreshRosterBoardSoon(row.guild_id);
+    syncAssaulterRoleSoon(row.guild_id);
+  }
   return NextResponse.json({ ok: true });
 }

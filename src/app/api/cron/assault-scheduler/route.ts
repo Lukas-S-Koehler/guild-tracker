@@ -3,6 +3,7 @@ import { postToChannelRich } from '@/lib/discord-api';
 import { rsvpComponents } from '@/lib/assault-rsvp';
 import { isDayAheadStep, renderStepMessage } from '@/lib/assault-ping-targets';
 import { hasRosterBoard, postDayAheadRoster } from '@/lib/roster-discord';
+import { syncAssaulterRole } from '@/lib/assault-ping-role';
 import {
   listAssaultConfigs,
   listSteps,
@@ -122,6 +123,8 @@ export async function POST(req: NextRequest) {
             // Who's assaulting + next moves + potion nudge, then the pinned board fresh below it.
             const extra = await postDayAheadRoster(supabase, config.guild_id, config.announcement_channel_id).catch((e) => ({ ok: false, errors: [String(e)] }));
             if (!extra.ok) console.warn('[assault-scheduler] day-ahead roster', config.guild_id, extra.errors);
+            // Hand out the Assaulter role early so people see they're on for the wave.
+            await syncAssaulterRole(config.guild_id, launchUnix, supabase).catch((e) => console.warn('[assault-scheduler] assaulter role', config.guild_id, e));
           }
           await setSentMessageId(config.guild_id, step.id, launchDate, res.messageId);
           results.push({ guild_id: config.guild_id, step_key: step.step_key, launch_date: launchDate, ok: true });

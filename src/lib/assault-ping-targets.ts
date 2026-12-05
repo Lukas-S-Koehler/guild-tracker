@@ -3,14 +3,17 @@
  *  - day-ahead notices (offset ≤ -24h) keep the member role, so opt-in members see the RSVP buttons;
  *  - every later ping (prep, launch, refresh, final call) mentions only the players whose
  *    characters are in or maybe for that wave (auto with no answer counts as in).
- * The member role (`{{member_role}}` or the step's mention_roles) is swapped for those users;
- * other roles on the step are kept.
+ * The member role (`{{member_role}}` or the step's mention_roles) is swapped for the guild's
+ * Assaulter role, synced to exactly those players right before the ping (assault-ping-role.ts,
+ * user rule 2026-12-04). If the role can't be synced, the players are mentioned by name instead.
+ * Other roles on the step are kept.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase-server';
 import type { AssaultConfig, AssaultPingStep } from '@/lib/assault-service';
 import { buildTemplateVars, renderTemplate, type TemplateVars } from '@/lib/assault-template';
 import { discordIdsFor, waveAssaulters } from '@/lib/assault-rsvp';
+import { syncAssaulterRole } from '@/lib/assault-ping-role';
 
 export const DAY_AHEAD_MINUTES = -1440;
 const LIMIT = 2000;
@@ -44,8 +47,10 @@ export function renderRolePing(step: Pick<AssaultPingStep, 'mention_roles' | 'me
 export interface StepMessage {
   content: string;
   allowed_mentions: { parse: string[]; users?: string[]; roles?: string[] };
-  /** Users mentioned instead of the member role (null = role ping kept). */
+  /** Users reached instead of the member role (null = member role ping kept). */
   targeted: string[] | null;
+  /** Assaulter role pinged on their behalf (null = named one by one). */
+  viaRole: string | null;
 }
 
 export async function renderStepMessage(
@@ -62,15 +67,32 @@ export async function renderStepMessage(
     !!memberRole && (step.message_template.includes('{{member_role}}') || step.mention_roles.includes(memberRole));
 
   if (isDayAheadStep(step) || !pingsMembers) {
-    return { content: renderRolePing(step, vars).slice(0, LIMIT), allowed_mentions: { parse: ['roles', 'users'] }, targeted: null };
+    return { content: renderRolePing(step, vars).slice(0, LIMIT), allowed_mentions: { parse: ['roles', 'users'] }, targeted: null, viaRole: null };
+  }
+
+  const otherRoles = step.mention_roles.filter((r) => r !== memberRole);
+  const roleMentions = otherRoles.map((r) => `<@&${r}>`).join(' ');
+  const body = renderTemplate(step.message_template, { ...vars, member_role: '' });
+
+  // One Assaulter role holding exactly the in + maybe players, pinged once.
+  const synced = await syncAssaulterRole(config.guild_id, launchUnix, supabase).catch((e) => {
+    console.warn('[assault-ping] assaulter role sync failed, naming players instead', config.guild_id, e);
+    return null;
+  });
+  if (synced) {
+    if (synced.errors.length) console.warn('[assault-ping] assaulter role', config.guild_id, synced.errors);
+    const roles = synced.holders.length ? [...otherRoles, synced.roleId] : otherRoles;
+    return {
+      content: withMentionsLast(body, roles.map((r) => `<@&${r}>`).join(' ')).slice(0, LIMIT),
+      allowed_mentions: { parse: [], roles },
+      targeted: synced.holders,
+      viaRole: synced.roleId,
+    };
   }
 
   const going = await waveAssaulters(config.guild_id, launchUnix, supabase);
   const discordOf = await discordIdsFor(going.map((g) => g.member_id), supabase);
   const users = Array.from(new Set(Array.from(discordOf.values())));
-  const otherRoles = step.mention_roles.filter((r) => r !== memberRole);
-  const roleMentions = otherRoles.map((r) => `<@&${r}>`).join(' ');
-  const body = renderTemplate(step.message_template, { ...vars, member_role: '' });
 
   // Fit the mentions into one message: drop the tail (and say how many) if it would overflow.
   const render = (ids: string[], more: number) => {
@@ -87,5 +109,6 @@ export async function renderStepMessage(
     content: content.slice(0, LIMIT),
     allowed_mentions: { parse: [], users: shown, roles: otherRoles },
     targeted: shown,
+    viaRole: null,
   };
 }
