@@ -23,13 +23,14 @@ then the `add-*.sql` feature migrations.
 - Combat: `add-combat-enemies`, `combat-tool`, `combat-tool-v2`
 - Accounts: `account-claims` → `claims-one-per-user`
 - Members: `add-member-combat-level` (lazy-filled on /me)
-- Dream Hub: `discord-live-messages`, `discord-commands-roles`, `achievements`, `assault-personal` (pinned combat setup, season recap state), `kudos`, `dream-pass` (pass scores, frozen seasons, milestones, Discord chat messages + cursors), `party-finder` (leagues, parties, members, party leagues, seekers), `game-stats` (`members.game_stats` skills JSON), `db-housekeeping` (pg_cron log purge + 11:48 daily-activity dispatch)
+- Dream Hub: `discord-live-messages`, `discord-commands-roles`, `achievements`, `assault-personal` (pinned combat setup, season recap state), `kudos`, `dream-pass` (pass scores, frozen seasons, milestones, Discord chat messages + cursors), `party-finder` (leagues, parties, members, party leagues, seekers), `game-stats` (`members.game_stats` skills JSON), `db-housekeeping` (pg_cron log purge + 11:48 daily-activity dispatch), `giveaways` (giveaways + entries, `giveaways-tick`)
 
 ## Scheduled jobs
 | Job | Trigger | Schedule |
 |-----|---------|----------|
 | `/api/cron/raid-reminders` | Supabase pg_cron `raid-reminders-tick` (`raid-reminders.sql`) | every minute |
 | `/api/cron/assault-scheduler` | pg_cron `assault-scheduler-tick` (`assault-planner.sql`) **and** GitHub `assault-scheduler.yml` | 1 min / 5 min — GitHub is an intentional backup, endpoint is idempotent |
+| `/api/cron/giveaways` | pg_cron `giveaways-tick` (`giveaways.sql`, copies the assault-scheduler job's URL + secret) | every minute: scheduled posts, draws, deadline pings |
 | `/api/cron/assault-collector` | pg_cron `assault-collector-tick` (`assault-conquest.sql`) **and** GitHub `assault-collector.yml` | 5 min — overlap is harmless (upserts, quiet finalize, no posts) |
 | `/api/cron/world-locations-sync` | GitHub `world-locations-sync.yml` | 11:02 UTC daily |
 | `/api/cron/combat-enemies-sync` | GitHub | 11:08 UTC daily |

@@ -13,6 +13,7 @@ import { handleGuideCommand } from '@/lib/guide-discord';
 import { SKILL_BOARD_CHOICES } from '@/lib/game-stats';
 import { handleSkillBoard, handleNetworkBoard, handleAchievements, handleAchievementsSelect, handlePass, handlePassAutocomplete, handlePassHow, handleLevel, handleHubShare, HOW_ID, handleAway, handleKudos, handleKudosAutocomplete, handleClaim, handleGuild, handleGuildAutocomplete, handleHelp, handleMe, handleProfile, handleProfileAutocomplete, registerHubCommands, type HubInteraction } from '@/lib/hub-discord';
 import { routePartyInteraction, type PartyInteraction } from '@/lib/party-discord';
+import { routeGiveawayInteraction, type GiveawayInteraction } from '@/lib/giveaway-discord';
 import { getDiscordProfile, formatCharacterLine } from '@/lib/lookup-service';
 import { switchAccountMain } from '@/lib/alt-switch';
 import { fetchLeaderboard, type LeaderboardFilter, type LeaderboardPeriod } from '@/lib/leaderboard';
@@ -163,6 +164,12 @@ export async function POST(req: NextRequest) {
   // Discord PING — required for endpoint verification
   if (interaction.type === INTERACTION_TYPE_PING) {
     return NextResponse.json({ type: 1 });
+  }
+
+  // Dream Hub E3: giveaways (Start giveaway message menu, /giveaway, ga:* buttons and modals).
+  {
+    const res = routeGiveawayInteraction(interaction.type, interaction as GiveawayInteraction);
+    if (res) return res;
   }
 
   // Dream Hub step 16: party finder (/party, /lfg, /league, Ask to join, lfg picker, import modal).

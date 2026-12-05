@@ -88,7 +88,7 @@ schedule message) and F5 (calendar). `raid_reminders` could get a `raid_key` col
 
 - **E1** `shard_ledger`-style ledger for crystals (member_id, delta, reason, ref, at); balance = sum.
 - **E2** `reward_tiers` + `reward_claims` (claimed → fulfilled/rejected), staff fulfilment queue in admin, bot pings staff.
-- **E3** giveaways (`giveaways`, `giveaway_entries`), auto eligibility, provably fair draw (see decisions).
+- **E3** giveaways: spec drafted in `docs/giveaways.md` (2026-12-05). Independent of crystals, can ship before Phase 3.
 - **E4** roulette, sandbox mode first, every spin in the ledger.
 - **E5** forge request queue (#defias-forgery / #spark-forging-hammer), "Pick up" button for forgers.
 

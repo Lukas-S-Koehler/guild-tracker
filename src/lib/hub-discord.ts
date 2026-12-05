@@ -33,6 +33,7 @@ import { getAccountMemberIds } from '@/lib/alt-graph';
 import { accountDiscordLevel, accountPass } from '@/lib/dream-pass-account';
 import { chatChannels, memberChannels } from '@/lib/discord-chat';
 import { PARTY_COMMAND_DEFS } from '@/lib/party-discord';
+import { GIVEAWAY_COMMAND_DEFS } from '@/lib/giveaway-discord';
 import { ACH_SELECT_PREFIX, CATEGORY_CHOICES, achievementsPayload } from '@/lib/achievements-discord-cmd';
 import { PARTY_STAFF_ROLE_ID } from '@/lib/party';
 import { FIRST_SEASON, CHAT_COOLDOWN_S, CHAT_DAY_MIN, CHAT_MIN_CHARS, MAX_LEVEL, PASS_SOURCES, PASS_XP, SOURCE_ORDER, currentSeason, seasonEnd, seasonLabel, xpForLevel } from '@/lib/dream-pass';
@@ -875,6 +876,7 @@ const MEMBER_HELP: [string, string[]][] = [
     '`/away set days:` holiday up to 14 days, the daily check skips you · `/away end` · `/away list`',
     '`/kudos give user:`/`ign:` `reason:` thank someone (3 per week, weekly shoutout) · `/kudos me` yours',
     '`/lookup` your linked characters',
+    '`/giveaway stats` your wins and Daily Doubles · `/giveaway history` recent winners · `/giveaway verify` check a draw was fair · `/giveaway rules`',
   ]],
   ['🏰 Guilds', [
     '`/guild tag:` requirement, raids, leaders and stats of a guild',
@@ -909,6 +911,7 @@ const STAFF_HELP: [string, string[]][] = [
     '`/guide publish` post or refresh the guide in this channel',
     '`/bumps` bump leaderboard',
     '`/whip target:` 🔥',
+    'Giveaways: right-click your own message → Apps → **Start giveaway** (or `/giveaway start`) · ⚙️ on the card / `/giveaway manage` end, edit, reroll a winner, mark sent · `/giveaway pot` rolled-over pot',
   ]],
   ['🎉 Party finder (supreme staff)', [
     '`/league import` paste the in-game league list · `/league restrict` cursed/restricted/forsaken/banished · `/league remove` · `/league board` create/repair the board',
@@ -1047,6 +1050,7 @@ export async function registerHubCommands() {
     },
   ];
   commands.push(...(PARTY_COMMAND_DEFS as typeof commands));
+  commands.push(...(GIVEAWAY_COMMAND_DEFS as unknown as typeof commands));
   const out: Record<string, { ok: boolean; error?: string }> = {};
   for (const c of commands) out[c.name] = await upsertGlobalCommand(c);
   return out;
