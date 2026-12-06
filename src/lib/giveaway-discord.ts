@@ -16,7 +16,7 @@ import { editOriginalInteractionResponse, postToChannelRich } from '@/lib/discor
 import { drandUrl, roundAt, waitForRound } from '@/lib/giveaway-draw';
 import { GUIDE_SITE_URL } from '@/lib/game-guide';
 import {
-  CLAIM_HOURS, GIVEAWAY_CHANNEL_ID, GIVEAWAY_CHANNELS, ID, TRADE_HOURS, canHost, isExcluded, senderId, cardPayload, countEntries, dreamCharsOf, finishDice, getChannelPot, getGiveaway, getLastSettings,
+  CLAIM_HOURS, GIVEAWAY_CHANNEL_ID, GIVEAWAY_CHANNELS, GIVEAWAY_CHANNEL_LIST, ID, channelRule, eligibleChars, TRADE_HOURS, canHost, isExcluded, senderId, cardPayload, countEntries, dreamCharsOf, finishDice, getChannelPot, getGiveaway, getLastSettings,
   getRules, nextEligible, parseEnds, parsePot, parsePrizes, placeIcon, placeLabel, postCard, potText, prizesText, recentEnded, resolveEmoji,
   saveGiveaway, setChannelPot, setLastSettings, setRules, shortId, slotPrize, syncCard, syncResult, takenIds, talkingPoints,
   type Giveaway, type Slot,
@@ -94,7 +94,7 @@ function deferred(i: GiveawayInteraction, work: () => Promise<Record<string, unk
 
 const canManage = (g: Giveaway, i: GiveawayInteraction) => g.host_discord_id === caller(i).id || canHost(i.member?.roles);
 const isDonor = (g: Giveaway, i: GiveawayInteraction) => !!g.options.donor_id && g.options.donor_id === caller(i).id;
-const WRONG_CHANNEL = `Giveaways can only be posted in <#${GIVEAWAY_CHANNELS[0]}> or <#${GIVEAWAY_CHANNELS[1]}>.`;
+const WRONG_CHANNEL = `Giveaways can only be posted in ${GIVEAWAY_CHANNELS.map((c) => `<#${c}>`).join(', ')}.`;
 
 /** Ends field: the label shows the current UTC time, so "03:30" is easy to place. */
 function endsInput(value: string) {
@@ -372,7 +372,10 @@ export function handleEnter(i: GiveawayInteraction) {
     const { data: existing } = await supabase.from('giveaway_entries').select('discord_id').eq('giveaway_id', id).eq('discord_id', me).maybeSingle();
     const leave = { type: 1, components: [{ type: 2, style: 4, label: 'Leave giveaway', custom_id: `${ID.leave}${id}` }] };
     if (existing) return { content: "You're already in. Good luck! 🍀", components: [leave] };
-    const chars = await dreamCharsOf(supabase, me);
+    const rule = channelRule(g.channel_id);
+    if (rule?.who === 'leaders' && !canHost(i.member?.roles)) return { content: '❌ This one is for Leadership only.' };
+    const chars = eligibleChars(g, await dreamCharsOf(supabase, me));
+    if (rule?.guildTag && !chars.length) return { content: `❌ This giveaway is for **${rule.guildTag}** members only: none of your linked characters is in ${rule.guildTag}.` };
     if (!chars.length) {
       return { content: "❌ Only active members of the Dream guilds can enter: no character in a Dream guild is linked to your Discord yet. Ask staff to link you (or use `/claim`), then press Enter again." };
     }
@@ -895,10 +898,7 @@ export function routeGiveawayInteraction(type: number, i: GiveawayInteraction): 
 const idOpt = { name: 'id', type: 3, description: 'Giveaway ID from the card footer (default: latest in this channel)', required: false, max_length: 36 };
 
 /** Fixed list: Discord's channel picker can't be limited to specific channels. */
-const CHANNEL_CHOICES = [
-  { name: '#giveaway', value: GIVEAWAY_CHANNELS[0] },
-  { name: '#leadership-chat (tests)', value: GIVEAWAY_CHANNELS[1] },
-];
+const CHANNEL_CHOICES = GIVEAWAY_CHANNEL_LIST.map((c) => ({ name: c.name, value: c.id }));
 
 export const GIVEAWAY_COMMAND_DEFS = [
   { name: START_FROM_MESSAGE, type: 3 },

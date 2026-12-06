@@ -9,10 +9,28 @@ import { diceRoll, drawOrder, drandUrl, entrantsHash, fetchRound, roundAt } from
 
 export const GIVEAWAY_PING_ROLE_ID = '1450852158021832836'; // @Giveaway
 export const LEADERSHIP_ROLE_ID = '1444749350285611038';
-/** Giveaways post in #giveaway (default) or #leadership-chat (tests). */
+/**
+ * Where giveaways may post. who = who can enter:
+ *   all     any linked Dream character
+ *   leaders Leadership role only (leader-only giveaways)
+ *   guild   a character in that guild (prize goes to a character in that guild)
+ */
+export interface GiveawayChannel { id: string; name: string; who: 'all' | 'leaders' | 'guild'; guildTag?: string }
 export const GIVEAWAY_CHANNEL_ID = '1444813206592950477';
-export const LEADERSHIP_CHAT_ID = '1444751853500760146';
-export const GIVEAWAY_CHANNELS = [GIVEAWAY_CHANNEL_ID, LEADERSHIP_CHAT_ID];
+export const GIVEAWAY_CHANNEL_LIST: GiveawayChannel[] = [
+  { id: GIVEAWAY_CHANNEL_ID, name: '#giveaway', who: 'all' },
+  { id: '1444751853500760146', name: '#leadership-chat (leaders only)', who: 'leaders' },
+  { id: '1457858366188683327', name: '#dream-engineers-pool (DE only)', who: 'guild', guildTag: 'DE' },
+  { id: '1444748982831026268', name: '#dream-invaders-assault (DI only)', who: 'guild', guildTag: 'DI' },
+  { id: '1444752758619115600', name: '#bot-commands (tests)', who: 'all' },
+];
+export const GIVEAWAY_CHANNELS = GIVEAWAY_CHANNEL_LIST.map((c) => c.id);
+export const channelRule = (channelId: string) => GIVEAWAY_CHANNEL_LIST.find((c) => c.id === channelId);
+/** Characters that count for this giveaway: in a guild channel only that guild's characters. */
+export function eligibleChars(g: Pick<Giveaway, 'channel_id'>, chars: DreamChar[]): DreamChar[] {
+  const tag = channelRule(g.channel_id)?.guildTag;
+  return tag ? chars.filter((c) => c.tag === tag) : chars;
+}
 export const SUPREME_ROLE_ID = '1445371753181220904';
 export const CLAIM_HOURS = 24;
 export const TRADE_HOURS = 24;
@@ -326,6 +344,9 @@ export function cardPayload(g: Giveaway, opts: { preview?: boolean } = {}): Reco
   const meta = [`🏆 ${n} winner${n === 1 ? '' : 's'}`];
   if (g.options.daily_double) meta.push('🎲 Daily Double');
   if (g.options.donor_id) meta.push(`🎁 prize from <@${g.options.donor_id}>`);
+  const rule = channelRule(g.channel_id);
+  if (rule?.who === 'leaders') meta.push('🔒 Leadership only');
+  else if (rule?.guildTag) meta.push(`🔒 ${rule.guildTag} members only`);
   lines.push(meta.join(' · '));
   if (g.status === 'cancelled') lines.push(`❌ **Cancelled**${g.cancel_reason ? `: ${g.cancel_reason}` : ''}`);
   else if (open) lines.push(`⏰ Ends <t:${unix(g.ends_at)}:R> · <t:${unix(g.ends_at)}:f>`);
@@ -439,7 +460,7 @@ export async function nextEligible(supabase: SupabaseClient, g: Giveaway, taken:
     if (taken.has(id)) continue;
     taken.add(id);
     if (isExcluded(g, id)) continue;
-    const chars = await dreamCharsOf(supabase, id);
+    const chars = eligibleChars(g, await dreamCharsOf(supabase, id));
     if (chars.length) return { discord_id: id, chars };
   }
   return null;

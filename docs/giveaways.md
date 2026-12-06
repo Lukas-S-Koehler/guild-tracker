@@ -148,7 +148,17 @@ Stored in `options.donor_id` / `options.donor_name` (no migration).
 
 ### Channels
 
-Giveaways post only in #giveaway (`1444813206592950477`, the default for `/giveaway start` and `/giveaway pot`) or #leadership-chat (`1444751853500760146`, for tests). **Start giveaway** on a message only works in those two channels.
+Giveaways post only in these channels (`GIVEAWAY_CHANNEL_LIST` in `src/lib/giveaways.ts`). `/giveaway start` and `/giveaway pot` offer them as a fixed choice (default #giveaway); **Start giveaway** on a message only works there.
+
+| Channel | Who can enter |
+|---|---|
+| #giveaway `1444813206592950477` | any linked Dream character |
+| #leadership-chat `1444751853500760146` | Leadership role only (leader-only giveaways) |
+| #dream-engineers-pool `1457858366188683327` | a DE character; the prize goes to a DE character |
+| #dream-invaders-assault `1444748982831026268` | a DI character; the prize goes to a DI character |
+| #bot-commands `1444752758619115600` | any linked Dream character (tests) |
+
+The card shows "🔒 Leadership only" / "🔒 DE members only". Each channel has its own rolled-over pot.
 
 ## Host panel (⚙️ on the card or the result, or `/giveaway manage`)
 
