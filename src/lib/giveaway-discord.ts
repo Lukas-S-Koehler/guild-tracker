@@ -137,8 +137,8 @@ async function createModal(i: GiveawayInteraction, customId: string, withSpiel: 
   const inputs = [
     { id: 'title', label: 'Title', value: last?.title ?? '🦈 SHARK GIVEAWAY 🦈', max: 200 },
     ...(withSpiel ? [{ id: 'spiel', label: 'Your spiel (:emoji: names work)', style: 2 as const, max: 3000 }] : []),
-    { id: 'prizes', label: 'Prize(s): one line, or one per place', style: 2 as const, value: last?.prizes ?? '100 Cooked Sharks', max: 1000, placeholder: '100 Cooked Sharks  ·  or per place on new lines  ·  10x Christmas hat' },
-    { id: 'winners', label: 'Winners (for a one-line prize)', value: String(last?.winners ?? 1), max: 2 },
+    { id: 'prizes', label: 'Prize · different per place? 1 line each', style: 2 as const, value: last?.prizes ?? '100 Cooked Sharks', max: 1000, placeholder: 'Same for all: 100 Cooked Sharks · Per place: 1st prize, Enter, 2nd prize… · 10x Santa hat' },
+    { id: 'winners', label: 'Winners (ignored with 1 line per place)', value: String(last?.winners ?? 1), max: 2 },
     endsInput(last?.ends ?? '03:30'),
   ];
   return modal(customId, 'Start a giveaway', inputs);
@@ -154,6 +154,13 @@ export async function handleStartFromMessage(i: GiveawayInteraction) {
   return createModal(i, `${NEW_MODAL}A:${msg.id}`, false);
 }
 
+/** How the prize field was read, so a wrong winner count is obvious before posting. */
+function prizeSummary(g: Giveaway): string {
+  const labels = g.prizes.map((p) => p.label);
+  if (labels.every((l) => l === labels[0])) return `🏆 **${labels.length} winner${labels.length === 1 ? '' : 's'}**, each gets **${labels[0]}**`;
+  return `🏆 **${labels.length} winners:** ${labels.map((l, k) => `${placeLabel(k + 1)} ${l}`).join(' · ')}`.slice(0, 600);
+}
+
 async function previewPayload(supabase: SupabaseClient, g: Giveaway, note = ''): Promise<Record<string, unknown>> {
   const history = await recentEnded(supabase, { channelId: g.channel_id, limit: 30 });
   const points = talkingPoints(history, null);
@@ -161,6 +168,7 @@ async function previewPayload(supabase: SupabaseClient, g: Giveaway, note = ''):
   const when = g.post_at && new Date(g.post_at).getTime() > Date.now() ? `Posts <t:${Math.floor(new Date(g.post_at).getTime() / 1000)}:f>` : 'Posts now';
   const lines = [
     `**Preview** · ${when} in <#${g.channel_id}>${g.source_message_id ? ' as a reply to your message' : ''} · ends <t:${Math.floor(new Date(g.ends_at).getTime() / 1000)}:F> (your time), <t:${Math.floor(new Date(g.ends_at).getTime() / 1000)}:R>`,
+    prizeSummary(g),
     ...(g.options.donor_id ? [`🎁 Prize from <@${g.options.donor_id}>: they send it in game, mark it sent and can't enter.`] : []),
     ...(points.length ? ['', '**Talking points for your spiel**', ...points.map((p) => `• ${p}`)] : []),
     ...(note ? ['', note] : []),
@@ -237,8 +245,8 @@ export async function handlePreviewButton(i: GiveawayInteraction) {
     return modal(`${EDIT_MODAL}${g.id}`, 'Edit giveaway', [
       { id: 'title', label: 'Title', value: g.title, max: 200 },
       ...(g.source_message_id ? [] : [{ id: 'spiel', label: 'Your spiel', style: 2 as const, value: g.spiel ?? '', max: 3000, required: false }]),
-      { id: 'prizes', label: 'Prize(s): one line, or one per place', style: 2, value: p.text, max: 1000 },
-      { id: 'winners', label: 'Winners (for a one-line prize)', value: String(p.winners), max: 2 },
+      { id: 'prizes', label: 'Prize · different per place? 1 line each', style: 2, value: p.text, max: 1000 },
+      { id: 'winners', label: 'Winners (ignored with 1 line per place)', value: String(p.winners), max: 2 },
       endsInput(`<t:${Math.floor(new Date(g.ends_at).getTime() / 1000)}>`),
     ]);
   }
@@ -646,8 +654,8 @@ export async function handlePanel(i: GiveawayInteraction) {
     return modal(`${EDIT_MODAL}${g.id}`, 'Edit giveaway', [
       { id: 'title', label: 'Title', value: g.title, max: 200 },
       ...(g.source_message_id ? [] : [{ id: 'spiel', label: 'Spiel', style: 2 as const, value: g.spiel ?? '', max: 3000, required: false }]),
-      { id: 'prizes', label: 'Prize(s): one line, or one per place', style: 2, value: p.text, max: 1000 },
-      { id: 'winners', label: 'Winners (for a one-line prize)', value: String(p.winners), max: 2 },
+      { id: 'prizes', label: 'Prize · different per place? 1 line each', style: 2, value: p.text, max: 1000 },
+      { id: 'winners', label: 'Winners (ignored with 1 line per place)', value: String(p.winners), max: 2 },
       endsInput(`<t:${Math.floor(new Date(g.ends_at).getTime() / 1000)}>`),
     ]);
   }
