@@ -886,6 +886,12 @@ export function routeGiveawayInteraction(type: number, i: GiveawayInteraction): 
 
 const idOpt = { name: 'id', type: 3, description: 'Giveaway ID from the card footer (default: latest in this channel)', required: false, max_length: 36 };
 
+/** Fixed list: Discord's channel picker can't be limited to specific channels. */
+const CHANNEL_CHOICES = [
+  { name: '#giveaway', value: GIVEAWAY_CHANNELS[0] },
+  { name: '#leadership-chat (tests)', value: GIVEAWAY_CHANNELS[1] },
+];
+
 export const GIVEAWAY_COMMAND_DEFS = [
   { name: START_FROM_MESSAGE, type: 3 },
   {
@@ -895,7 +901,7 @@ export const GIVEAWAY_COMMAND_DEFS = [
       {
         name: 'start', type: 1, description: 'Leadership: start a giveaway (or right-click your own message → Apps → Start giveaway)',
         options: [
-          { name: 'channel', type: 7, description: 'Where to post: #giveaway (default) or #leadership-chat', required: false, channel_types: [0, 5] },
+          { name: 'channel', type: 3, description: 'Where to post (default: #giveaway)', required: false, choices: CHANNEL_CHOICES },
           { name: 'post_at', type: 3, description: 'Post later (UTC): 17:00 · 2h · 2026-12-24 17:00', required: false, max_length: 40 },
         ],
       },
@@ -903,7 +909,7 @@ export const GIVEAWAY_COMMAND_DEFS = [
       { name: 'verify', type: 1, description: 'Check that a draw was fair', options: [idOpt] },
       { name: 'stats', type: 1, description: 'Wins, Daily Doubles, rollovers', options: [{ name: 'user', type: 6, description: 'Member (default: you)', required: false }] },
       { name: 'history', type: 1, description: 'The last 10 giveaways and their winners' },
-      { name: 'pot', type: 1, description: 'Leadership: set the rolled-over pot for the next giveaway', options: [{ name: 'channel', type: 7, description: 'Giveaway channel (default: #giveaway)', required: false, channel_types: [0, 5] }] },
+      { name: 'pot', type: 1, description: 'Leadership: set the rolled-over pot for the next giveaway', options: [{ name: 'channel', type: 3, description: 'Giveaway channel (default: #giveaway)', required: false, choices: CHANNEL_CHOICES }] },
       { name: 'rules', type: 1, description: 'Show the giveaway rules' },
     ],
   },
