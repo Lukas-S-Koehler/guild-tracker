@@ -9,6 +9,10 @@ import { diceRoll, drawOrder, drandUrl, entrantsHash, fetchRound, roundAt } from
 
 export const GIVEAWAY_PING_ROLE_ID = '1450852158021832836'; // @Giveaway
 export const LEADERSHIP_ROLE_ID = '1444749350285611038';
+/** Giveaways post in #giveaway (default) or #leadership-chat (tests). */
+export const GIVEAWAY_CHANNEL_ID = '1444813206592950477';
+export const LEADERSHIP_CHAT_ID = '1444751853500760146';
+export const GIVEAWAY_CHANNELS = [GIVEAWAY_CHANNEL_ID, LEADERSHIP_CHAT_ID];
 export const SUPREME_ROLE_ID = '1445371753181220904';
 export const CLAIM_HOURS = 24;
 export const TRADE_HOURS = 24;
@@ -64,7 +68,8 @@ export interface Giveaway {
   spiel: string | null;
   prizes: Prize[];
   pot: PotItem[] | null;
-  options: { daily_double?: boolean; ping?: boolean };
+  /** donor = the member whose item it is (they send it in game, can't enter or win). */
+  options: { daily_double?: boolean; ping?: boolean; donor_id?: string | null; donor_name?: string | null };
   post_at: string | null;
   ends_at: string;
   drand_round: number | null;
@@ -301,8 +306,15 @@ function prizeLines(g: Giveaway): string[] {
 }
 
 function authorOf(g: Giveaway) {
-  return g.host_name ? { name: `Hosted by ${g.host_name}`, ...(g.host_avatar ? { icon_url: g.host_avatar } : {}) } : undefined;
+  if (!g.host_name) return undefined;
+  const from = g.options.donor_name ? ` · prize from ${g.options.donor_name}` : '';
+  return { name: `Hosted by ${g.host_name}${from}`, ...(g.host_avatar ? { icon_url: g.host_avatar } : {}) };
 }
+
+/** Who sends the prize in game: the donor when set, else the host. */
+export const senderId = (g: Giveaway) => g.options.donor_id || g.host_discord_id;
+/** Host and donor can't enter or win. */
+export const isExcluded = (g: Giveaway, discordId: string) => discordId === g.host_discord_id || discordId === g.options.donor_id;
 
 /** The entry card (open) or its ended / cancelled state. */
 export function cardPayload(g: Giveaway, opts: { preview?: boolean } = {}): Record<string, unknown> {
@@ -313,6 +325,7 @@ export function cardPayload(g: Giveaway, opts: { preview?: boolean } = {}): Reco
   lines.push(...prizeLines(g), '');
   const meta = [`🏆 ${n} winner${n === 1 ? '' : 's'}`];
   if (g.options.daily_double) meta.push('🎲 Daily Double');
+  if (g.options.donor_id) meta.push(`🎁 prize from <@${g.options.donor_id}>`);
   lines.push(meta.join(' · '));
   if (g.status === 'cancelled') lines.push(`❌ **Cancelled**${g.cancel_reason ? `: ${g.cancel_reason}` : ''}`);
   else if (open) lines.push(`⏰ Ends <t:${unix(g.ends_at)}:R> · <t:${unix(g.ends_at)}:f>`);
@@ -374,6 +387,7 @@ export function resultPayload(g: Giveaway, opts: { ping?: boolean } = {}): Recor
     if (g.options.daily_double && won.some((w) => !w.dd)) lines.push('🎲 **Daily Double:** pick a number 1–6. If the die lands on it, your prize is doubled!');
     lines.push(`-# Press 🎁 Claim within ${CLAIM_HOURS} h and pick the character that gets the prize (must have been in a Dream guild at the draw). Accept the trade within ${TRADE_HOURS} h, or the prize is rerolled. 🎰 Roll over adds your prize to the next giveaway.`);
   }
+  if (won.length) lines.push(`-# 📦 Sent in game by <@${senderId(g)}>`);
   lines.push(`-# ${g.entrant_count} entered · fair draw: \`/giveaway verify id:${shortId(g)}\``);
   if (opts.ping && won.length) lines.push(won.map((w) => `<@${w.discord_id}>`).join(' '));
   const open = g.winners.some((w) => w.discord_id && (w.status === 'pending' || w.status === 'claimed'));
@@ -424,7 +438,7 @@ export async function nextEligible(supabase: SupabaseClient, g: Giveaway, taken:
   for (const id of g.draw_order ?? []) {
     if (taken.has(id)) continue;
     taken.add(id);
-    if (id === g.host_discord_id) continue;
+    if (isExcluded(g, id)) continue;
     const chars = await dreamCharsOf(supabase, id);
     if (chars.length) return { discord_id: id, chars };
   }

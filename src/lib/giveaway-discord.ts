@@ -16,7 +16,7 @@ import { editOriginalInteractionResponse, postToChannelRich } from '@/lib/discor
 import { drandUrl, roundAt, waitForRound } from '@/lib/giveaway-draw';
 import { GUIDE_SITE_URL } from '@/lib/game-guide';
 import {
-  CLAIM_HOURS, ID, TRADE_HOURS, canHost, cardPayload, countEntries, dreamCharsOf, finishDice, getChannelPot, getGiveaway, getLastSettings,
+  CLAIM_HOURS, GIVEAWAY_CHANNEL_ID, GIVEAWAY_CHANNELS, ID, TRADE_HOURS, canHost, isExcluded, senderId, cardPayload, countEntries, dreamCharsOf, finishDice, getChannelPot, getGiveaway, getLastSettings,
   getRules, nextEligible, parseEnds, parsePot, parsePrizes, placeIcon, placeLabel, postCard, potText, prizesText, recentEnded, resolveEmoji,
   saveGiveaway, setChannelPot, setLastSettings, setRules, shortId, slotPrize, syncCard, syncResult, takenIds, talkingPoints,
   type Giveaway, type Slot,
@@ -37,7 +37,11 @@ export interface GiveawayInteraction {
     name?: string;
     type?: number;
     target_id?: string;
-    resolved?: { messages?: Record<string, { id: string; channel_id: string; author: { id: string }; content: string }> };
+    resolved?: {
+      messages?: Record<string, { id: string; channel_id: string; author: { id: string }; content: string }>;
+      users?: Record<string, DUser & { bot?: boolean }>;
+      members?: Record<string, { nick?: string | null }>;
+    };
     options?: Opt[];
     custom_id?: string;
     values?: string[];
@@ -89,6 +93,37 @@ function deferred(i: GiveawayInteraction, work: () => Promise<Record<string, unk
 }
 
 const canManage = (g: Giveaway, i: GiveawayInteraction) => g.host_discord_id === caller(i).id || canHost(i.member?.roles);
+const isDonor = (g: Giveaway, i: GiveawayInteraction) => !!g.options.donor_id && g.options.donor_id === caller(i).id;
+const WRONG_CHANNEL = `Giveaways can only be posted in <#${GIVEAWAY_CHANNELS[0]}> or <#${GIVEAWAY_CHANNELS[1]}>.`;
+
+/** Ends field: the label shows the current UTC time, so "03:30" is easy to place. */
+function endsInput(value: string) {
+  const now = new Date();
+  const hhmm = `${String(now.getUTCHours()).padStart(2, '0')}:${String(now.getUTCMinutes()).padStart(2, '0')}`;
+  return { id: 'ends', label: `Ends: UTC time (now ${hhmm}) or 12h / 2d`, value, max: 40, placeholder: '03:30 = next 03:30 UTC · 12h · 1d 6h · 2026-12-24 18:00' };
+}
+
+/** 🎁 "Prize from" user picker: the member whose item it is (sends it, can't enter). */
+function donorSelect(customId: string, g: Giveaway) {
+  return {
+    type: 1,
+    components: [{
+      type: 5, custom_id: customId, min_values: 0, max_values: 1,
+      placeholder: '🎁 Prize from… (whose item is it? empty = the host)',
+      ...(g.options.donor_id ? { default_values: [{ id: g.options.donor_id, type: 'user' }] } : {}),
+    }],
+  };
+}
+
+/** Read the picked donor from a user-select interaction (null = cleared or the host). */
+function pickedDonor(i: GiveawayInteraction, g: Giveaway): { donor_id: string | null; donor_name: string | null } | string {
+  const id = i.data.values?.[0];
+  if (!id || id === g.host_discord_id) return { donor_id: null, donor_name: null };
+  const u = i.data.resolved?.users?.[id];
+  if (u?.bot) return "A bot can't donate a prize.";
+  const name = i.data.resolved?.members?.[id]?.nick || u?.global_name || u?.username || 'member';
+  return { donor_id: id, donor_name: name };
+}
 const NOT_HOST = "Only Leadership can host giveaways. Want to host one? Open a ticket in contact-leaders.";
 
 // ─── Create: modal → draft → preview ─────────────────────────────────────────
@@ -104,7 +139,7 @@ async function createModal(i: GiveawayInteraction, customId: string, withSpiel: 
     ...(withSpiel ? [{ id: 'spiel', label: 'Your spiel (:emoji: names work)', style: 2 as const, max: 3000 }] : []),
     { id: 'prizes', label: 'Prize(s): one line, or one per place', style: 2 as const, value: last?.prizes ?? '100 Cooked Sharks', max: 1000, placeholder: '100 Cooked Sharks  ·  or per place on new lines  ·  10x Christmas hat' },
     { id: 'winners', label: 'Winners (for a one-line prize)', value: String(last?.winners ?? 1), max: 2 },
-    { id: 'ends', label: 'Ends (UTC): 03:30 · 12h · 2026-12-24 18:00', value: last?.ends ?? '03:30', max: 40 },
+    endsInput(last?.ends ?? '03:30'),
   ];
   return modal(customId, 'Start a giveaway', inputs);
 }
@@ -114,6 +149,7 @@ export async function handleStartFromMessage(i: GiveawayInteraction) {
   if (!canHost(i.member?.roles)) return reply(NOT_HOST);
   const msg = i.data.target_id ? i.data.resolved?.messages?.[i.data.target_id] : undefined;
   if (!msg) return reply('Could not read that message.');
+  if (!GIVEAWAY_CHANNELS.includes(i.channel_id ?? '')) return reply(WRONG_CHANNEL);
   if (msg.author.id !== caller(i).id) return reply('Use this on **your own** message: write your spiel in the channel first, then start the giveaway from it.');
   return createModal(i, `${NEW_MODAL}A:${msg.id}`, false);
 }
@@ -124,7 +160,8 @@ async function previewPayload(supabase: SupabaseClient, g: Giveaway, note = ''):
   const card = cardPayload(g, { preview: true });
   const when = g.post_at && new Date(g.post_at).getTime() > Date.now() ? `Posts <t:${Math.floor(new Date(g.post_at).getTime() / 1000)}:f>` : 'Posts now';
   const lines = [
-    `**Preview** · ${when} in <#${g.channel_id}>${g.source_message_id ? ' as a reply to your message' : ''} · ends <t:${Math.floor(new Date(g.ends_at).getTime() / 1000)}:F> (your time)`,
+    `**Preview** · ${when} in <#${g.channel_id}>${g.source_message_id ? ' as a reply to your message' : ''} · ends <t:${Math.floor(new Date(g.ends_at).getTime() / 1000)}:F> (your time), <t:${Math.floor(new Date(g.ends_at).getTime() / 1000)}:R>`,
+    ...(g.options.donor_id ? [`🎁 Prize from <@${g.options.donor_id}>: they send it in game, mark it sent and can't enter.`] : []),
     ...(points.length ? ['', '**Talking points for your spiel**', ...points.map((p) => `• ${p}`)] : []),
     ...(note ? ['', note] : []),
   ];
@@ -142,6 +179,7 @@ async function previewPayload(supabase: SupabaseClient, g: Giveaway, note = ''):
           btn('pot', g.pot?.length ? 'Edit pot' : 'Add pot', 2, '🎰'),
         ],
       },
+      donorSelect(`${PV}donor:${g.id}`, g),
     ],
   };
 }
@@ -201,7 +239,7 @@ export async function handlePreviewButton(i: GiveawayInteraction) {
       ...(g.source_message_id ? [] : [{ id: 'spiel', label: 'Your spiel', style: 2 as const, value: g.spiel ?? '', max: 3000, required: false }]),
       { id: 'prizes', label: 'Prize(s): one line, or one per place', style: 2, value: p.text, max: 1000 },
       { id: 'winners', label: 'Winners (for a one-line prize)', value: String(p.winners), max: 2 },
-      { id: 'ends', label: 'Ends (UTC): 03:30 · 12h · 2026-12-24 18:00', value: `<t:${Math.floor(new Date(g.ends_at).getTime() / 1000)}>`, max: 40 },
+      endsInput(`<t:${Math.floor(new Date(g.ends_at).getTime() / 1000)}>`),
     ]);
   }
   if (action === 'pot') {
@@ -212,6 +250,13 @@ export async function handlePreviewButton(i: GiveawayInteraction) {
   if (action === 'cancel') {
     await supabase.from('giveaways').delete().eq('id', g.id).eq('status', 'draft');
     return update({ content: '🗑️ Draft discarded.', embeds: [], components: [] });
+  }
+  if (action === 'donor') {
+    const d = pickedDonor(i, g);
+    if (typeof d === 'string') return reply(`❌ ${d}`);
+    const options = { ...g.options, ...d };
+    await saveGiveaway(supabase, g.id, { options });
+    return update(await previewPayload(supabase, { ...g, options }));
   }
   if (action === 'dd' || action === 'ping') {
     const options = { ...g.options, [action === 'dd' ? 'daily_double' : 'ping']: !(action === 'dd' ? g.options.daily_double : g.options.ping) };
@@ -315,6 +360,7 @@ export function handleEnter(i: GiveawayInteraction) {
     const g = await getGiveaway(supabase, id);
     if (!g || g.status !== 'open' || new Date(g.ends_at).getTime() <= Date.now()) return { content: 'This giveaway has closed.' };
     if (g.host_discord_id === me) return { content: "You're hosting this one, so you can't enter it. 😉" };
+    if (isExcluded(g, me)) return { content: "It's your prize, so you can't enter this one. 😉" };
     const { data: existing } = await supabase.from('giveaway_entries').select('discord_id').eq('giveaway_id', id).eq('discord_id', me).maybeSingle();
     const leave = { type: 1, components: [{ type: 2, style: 4, label: 'Leave giveaway', custom_id: `${ID.leave}${id}` }] };
     if (existing) return { content: "You're already in. Good luck! 🍀", components: [leave] };
@@ -392,7 +438,7 @@ export function handleClaim(i: GiveawayInteraction) {
       return { content: `❌ None of your characters that were in a Dream guild at the draw (${s.chars.map((c) => c.ign).join(', ') || 'none'}) is in a Dream guild now, so the prize can't be sent. Ask the host.` };
     }
     return {
-      content: `🎁 **${slotPrize(s)}**: which character gets it?${s.ign ? ` (now: **${s.ign}**)` : ''}\n-# Only characters that were in a Dream guild at the draw. Accept the trade within ${TRADE_HOURS} h once the host sends it.`,
+      content: `🎁 **${slotPrize(s)}**: which character gets it?${s.ign ? ` (now: **${s.ign}**)` : ''}\n-# Only characters that were in a Dream guild at the draw. Accept the trade within ${TRADE_HOURS} h once <@${senderId(g)}> sends it.`,
       components: [{
         type: 1, components: [{
           type: 3, custom_id: `${ID.claimPick}${g.id}`, placeholder: 'Pick a character',
@@ -419,7 +465,7 @@ export function handleClaimPick(i: GiveawayInteraction) {
     s.claimed_at = new Date().toISOString();
     await saveGiveaway(supabase, g.id, { winners: g.winners });
     await syncResult(g);
-    return { content: `✅ **${slotPrize(s)}** goes to **${ch.ign}**. The host will send it in game: accept the trade within ${TRADE_HOURS} h.`, components: [] };
+    return { content: `✅ **${slotPrize(s)}** goes to **${ch.ign}**. <@${senderId(g)}> will send it in game: accept the trade within ${TRADE_HOURS} h.`, components: [] };
   }, 'update');
 }
 
@@ -523,13 +569,19 @@ function slotLine(s: Slot): string {
   return `${placeIcon(s.place)} **${slotPrize(s)}** ${who}  ${state}${dd}${rr}`;
 }
 
-async function panelPayload(supabase: SupabaseClient, g: Giveaway): Promise<Record<string, unknown>> {
+async function panelPayload(supabase: SupabaseClient, g: Giveaway, donorOnly = false): Promise<Record<string, unknown>> {
   const btn = (action: string, label: string, style: number, emoji: string) => ({ type: 2, style, label, emoji: { name: emoji }, custom_id: `${HP}${action}:${g.id}` });
-  const head = `## ⚙️ ${g.title}\n-# ID ${shortId(g)} · ${g.status} · ${g.entrant_count} entered · host <@${g.host_discord_id}>`;
+  const head = `## ⚙️ ${g.title}\n-# ID ${shortId(g)} · ${g.status} · ${g.entrant_count} entered · host <@${g.host_discord_id}>${g.options.donor_id ? ` · prize from <@${g.options.donor_id}>` : ''}`;
+  if ((g.status === 'open' || g.status === 'scheduled') && donorOnly) {
+    return { content: `${head}\nEnds <t:${Math.floor(new Date(g.ends_at).getTime() / 1000)}:R>. Once it's drawn, mark your prize 📦 sent here after the trade.`, components: [] };
+  }
   if (g.status === 'open' || g.status === 'scheduled') {
     return {
       content: `${head}\nEnds <t:${Math.floor(new Date(g.ends_at).getTime() / 1000)}:R>${g.pot?.length ? `\n🎰 Pot: ${potText(g.pot)}` : ''}`,
-      components: [{ type: 1, components: [btn('end', 'End now', 1, '⏹️'), btn('edit', 'Edit / extend', 2, '✏️'), btn('pot', 'Pot', 2, '🎰'), btn('cancel', 'Cancel', 4, '✖️')] }],
+      components: [
+        { type: 1, components: [btn('end', 'End now', 1, '⏹️'), btn('edit', 'Edit / extend', 2, '✏️'), btn('pot', 'Pot', 2, '🎰'), btn('cancel', 'Cancel', 4, '✖️')] },
+        donorSelect(`${HP}donor:${g.id}`, g),
+      ],
     };
   }
   if (g.status === 'ended') {
@@ -546,8 +598,8 @@ async function panelPayload(supabase: SupabaseClient, g: Giveaway): Promise<Reco
       .map((w) => ({ label: `${placeLabel(w.place)} place${w.discord_id ? '' : ' (empty)'}`, value: String(w.place), description: slotPrize(w).slice(0, 100) }));
     if (sentOpts.length) comps.push({ type: 1, components: [{ type: 3, custom_id: `${HP}sent:${g.id}`, placeholder: '📦 Mark prize sent…', options: sentOpts }] });
     if (doneOpts.length) comps.push({ type: 1, components: [{ type: 3, custom_id: `${HP}done:${g.id}`, placeholder: '🤝 Trade accepted…', options: doneOpts }] });
-    if (rerollOpts.length) comps.push({ type: 1, components: [{ type: 3, custom_id: `${HP}reroll:${g.id}`, placeholder: '🔁 Reroll a winner…', options: rerollOpts }] });
-    comps.push({ type: 1, components: [btn('nextpot', pot?.length ? 'Next pot' : 'Set next pot', 2, '🎰')] });
+    if (rerollOpts.length && !donorOnly) comps.push({ type: 1, components: [{ type: 3, custom_id: `${HP}reroll:${g.id}`, placeholder: '🔁 Reroll a winner…', options: rerollOpts }] });
+    if (!donorOnly) comps.push({ type: 1, components: [btn('nextpot', pot?.length ? 'Next pot' : 'Set next pot', 2, '🎰')] });
     return {
       content: [head, '', ...g.winners.map(slotLine), '', pot?.length ? `🎰 Next giveaway pot: ${potText(pot)}` : '', '-# Reroll = next person in the drawn order (posted publicly). The bot can\'t see trades: reroll when a winner misses a deadline.'].filter((x) => x !== '').join('\n').slice(0, 2000),
       components: comps,
@@ -562,8 +614,9 @@ export function handleHostButton(i: GiveawayInteraction) {
     const supabase = createAdminClient();
     const g = await getGiveaway(supabase, id);
     if (!g) return { content: 'Giveaway not found.' };
-    if (!canManage(g, i)) return { content: 'Only the host or Leadership can manage this giveaway.' };
-    return panelPayload(supabase, g);
+    if (canManage(g, i)) return panelPayload(supabase, g);
+    if (isDonor(g, i)) return panelPayload(supabase, g, true);
+    return { content: 'Only the host, the prize donor or Leadership can manage this giveaway.' };
   });
 }
 
@@ -572,7 +625,21 @@ export async function handlePanel(i: GiveawayInteraction) {
   const supabase = createAdminClient();
   const g = await getGiveaway(supabase, id!);
   if (!g) return update({ content: 'Giveaway not found.', components: [] });
-  if (!canManage(g, i)) return reply('Only the host or Leadership can manage this giveaway.');
+  const donorOnly = !canManage(g, i);
+  if (donorOnly && !(isDonor(g, i) && (action === 'sent' || action === 'done'))) return reply('Only the host or Leadership can do that.');
+
+  if (action === 'donor') {
+    if (g.status !== 'open' && g.status !== 'scheduled') return reply('The donor can only be changed before the draw.');
+    const d = pickedDonor(i, g);
+    if (typeof d === 'string') return reply(`❌ ${d}`);
+    g.options = { ...g.options, ...d };
+    await saveGiveaway(supabase, g.id, { options: g.options });
+    if (d.donor_id) await supabase.from('giveaway_entries').delete().eq('giveaway_id', g.id).eq('discord_id', d.donor_id);
+    g.entrant_count = await countEntries(supabase, g.id);
+    await saveGiveaway(supabase, g.id, { entrant_count: g.entrant_count });
+    await syncCard(supabase, g);
+    return update(await panelPayload(supabase, g));
+  }
 
   if (action === 'edit') {
     const p = prizesText(g.prizes);
@@ -581,7 +648,7 @@ export async function handlePanel(i: GiveawayInteraction) {
       ...(g.source_message_id ? [] : [{ id: 'spiel', label: 'Spiel', style: 2 as const, value: g.spiel ?? '', max: 3000, required: false }]),
       { id: 'prizes', label: 'Prize(s): one line, or one per place', style: 2, value: p.text, max: 1000 },
       { id: 'winners', label: 'Winners (for a one-line prize)', value: String(p.winners), max: 2 },
-      { id: 'ends', label: 'Ends (UTC): 03:30 · 12h · 2026-12-24 18:00', value: `<t:${Math.floor(new Date(g.ends_at).getTime() / 1000)}>`, max: 40 },
+      endsInput(`<t:${Math.floor(new Date(g.ends_at).getTime() / 1000)}>`),
     ]);
   }
   if (action === 'pot' || action === 'nextpot') {
@@ -613,7 +680,7 @@ export async function handlePanel(i: GiveawayInteraction) {
       ]);
     }
     return deferred(i, async () => {
-      if (!s.discord_id) return panelPayload(supabase, g);
+      if (!s.discord_id) return panelPayload(supabase, g, donorOnly);
       if (action === 'done') {
         s.status = 'done';
         s.done_at = new Date().toISOString();
@@ -625,7 +692,7 @@ export async function handlePanel(i: GiveawayInteraction) {
       s.reminded = null;
       await saveGiveaway(supabase, g.id, { winners: g.winners });
       await syncResult(g);
-      return panelPayload(supabase, g);
+      return panelPayload(supabase, g, donorOnly);
     }, 'update');
   }
   return reply('Unknown action.');
@@ -702,7 +769,8 @@ export function handleGiveawayCommand(i: GiveawayInteraction) {
 
   if (name === 'start') {
     if (!canHost(i.member?.roles)) return reply(NOT_HOST);
-    const channelId = String(opt('channel') ?? i.channel_id ?? '');
+    const channelId = String(opt('channel') ?? GIVEAWAY_CHANNEL_ID);
+    if (!GIVEAWAY_CHANNELS.includes(channelId)) return reply(WRONG_CHANNEL);
     let postAt = 0;
     const raw = opt('post_at');
     if (raw) {
@@ -716,7 +784,7 @@ export function handleGiveawayCommand(i: GiveawayInteraction) {
   if (name === 'pot') {
     if (!canHost(i.member?.roles)) return reply(NOT_HOST);
     return (async () => {
-      const channelId = String(opt('channel') ?? i.channel_id ?? '');
+      const channelId = String(opt('channel') ?? GIVEAWAY_CHANNEL_ID);
       const pot = await getChannelPot(createAdminClient(), channelId);
       return modal(`ga:potm:ch:${channelId}`, 'Pot for the next giveaway', [
         { id: 'pot', label: 'Added to 1st place (empty or - = none)', style: 2, value: (pot ?? []).map((x) => x.label).join('\n'), max: 300, required: false, placeholder: '300 Cooked Sharks' },
@@ -827,7 +895,7 @@ export const GIVEAWAY_COMMAND_DEFS = [
       {
         name: 'start', type: 1, description: 'Leadership: start a giveaway (or right-click your own message → Apps → Start giveaway)',
         options: [
-          { name: 'channel', type: 7, description: 'Where to post (default: here)', required: false, channel_types: [0, 5] },
+          { name: 'channel', type: 7, description: 'Where to post: #giveaway (default) or #leadership-chat', required: false, channel_types: [0, 5] },
           { name: 'post_at', type: 3, description: 'Post later (UTC): 17:00 · 2h · 2026-12-24 17:00', required: false, max_length: 40 },
         ],
       },
@@ -835,7 +903,7 @@ export const GIVEAWAY_COMMAND_DEFS = [
       { name: 'verify', type: 1, description: 'Check that a draw was fair', options: [idOpt] },
       { name: 'stats', type: 1, description: 'Wins, Daily Doubles, rollovers', options: [{ name: 'user', type: 6, description: 'Member (default: you)', required: false }] },
       { name: 'history', type: 1, description: 'The last 10 giveaways and their winners' },
-      { name: 'pot', type: 1, description: 'Leadership: set the rolled-over pot for the next giveaway', options: [{ name: 'channel', type: 7, description: 'Giveaway channel (default: here)', required: false, channel_types: [0, 5] }] },
+      { name: 'pot', type: 1, description: 'Leadership: set the rolled-over pot for the next giveaway', options: [{ name: 'channel', type: 7, description: 'Giveaway channel (default: #giveaway)', required: false, channel_types: [0, 5] }] },
       { name: 'rules', type: 1, description: 'Show the giveaway rules' },
     ],
   },

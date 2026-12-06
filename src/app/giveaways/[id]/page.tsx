@@ -121,7 +121,7 @@ export default function GiveawayDetailPage() {
         <CardHeader className="pb-2">
           <CardTitle>{g.title}</CardTitle>
           <CardDescription>
-            {g.host_name && `Hosted by ${g.host_name} · `}
+            {g.host_name && `Hosted by ${g.host_name} · `}{g.donor_name && `prize from ${g.donor_name} · `}
             {g.drawn_at ? `Drawn ${new Date(g.drawn_at).toLocaleString('en-GB')}` : `Ends ${new Date(g.ends_at).toLocaleString('en-GB')}`} · {g.entrant_count} entered · ID {g.short}
           </CardDescription>
         </CardHeader>

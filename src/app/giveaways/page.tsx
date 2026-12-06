@@ -70,7 +70,7 @@ export default function GiveawaysPage() {
                 <CardTitle className="text-base">{g.title}</CardTitle>
                 <CardDescription>
                   {g.status === 'scheduled' ? 'Scheduled' : g.status === 'drawing' ? 'Drawing…' : `Ends ${when(g.ends_at)}`} · {g.entrant_count} entered
-                  {g.host_name && ` · hosted by ${g.host_name}`}
+                  {g.host_name && ` · hosted by ${g.host_name}`}{g.donor_name && ` · prize from ${g.donor_name}`}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-2 text-sm">

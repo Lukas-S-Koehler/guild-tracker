@@ -15,6 +15,9 @@ export const maxDuration = 60;
  *   5. ping the host once when a winner misses the 24 h claim / trade deadline
  *   6. delete entries 30 days after the draw (hash + order stay on the giveaway)
  */
+/** Host, plus the prize donor when there is one. */
+const pingIds = (g: Giveaway) => Array.from(new Set([g.host_discord_id, ...(g.options.donor_id ? [g.options.donor_id] : [])]));
+
 export async function POST(req: NextRequest) {
   if (!process.env.CRON_SECRET || req.headers.get('Authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -68,8 +71,8 @@ export async function POST(req: NextRequest) {
     if (late.length) {
       await saveGiveaway(supabase, g.id, { winners: g.winners });
       await postToChannelRich(g.channel_id, {
-        content: [`⏰ **${g.title}**: deadline missed`, ...late.map((l) => `• ${l}`), `-# Host: ⚙️ → 🔁 Reroll picks the next person in the drawn order. Or let it be, nothing rerolls automatically.`, `<@${g.host_discord_id}>`].join('\n'),
-        allowed_mentions: { parse: [], users: [g.host_discord_id] },
+        content: [`⏰ **${g.title}**: deadline missed`, ...late.map((l) => `• ${l}`), `-# Host: ⚙️ → 🔁 Reroll picks the next person in the drawn order. Or let it be, nothing rerolls automatically.`, pingIds(g).map((id) => `<@${id}>`).join(' ')].join('\n'),
+        allowed_mentions: { parse: [], users: pingIds(g) },
         components: [{ type: 1, components: [{ type: 2, style: 2, label: 'Host panel', emoji: { name: '⚙️' }, custom_id: `ga:host:${g.id}` }] }],
         ...(g.result_message_id ? { message_reference: { message_id: g.result_message_id, fail_if_not_exists: false } } : {}),
       });

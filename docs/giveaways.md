@@ -136,6 +136,20 @@ The host panel lists each winner: place, prize (doubled if it hit), the claimed 
 
 The host clicks **✅ Sent** after handing out the prize in game. Once every slot is sent, the result message gets a small "all prizes sent" line.
 
+### 7. Prize donors (member's own item)
+
+Members can give away their own item, but Leadership runs the giveaway. The host picks **🎁 Prize from…** (a user picker in the create preview, and in the host panel until the draw). The donor:
+- is shown on the card ("🎁 prize from @X") and in the embed author line ("Hosted by Grym · prize from X");
+- can't enter or win, the same as the host. If they had already entered, their entry is removed when they're set as donor;
+- sends the prize in game. ⚙️ opens a reduced panel for them with only **📦 Mark prize sent** and **🤝 Trade accepted**. Rerolls, edits and the pot stay with the host and Leadership;
+- is pinged with the host when a deadline is missed. Winners see "@X will send it" when they claim.
+
+Stored in `options.donor_id` / `options.donor_name` (no migration).
+
+### Channels
+
+Giveaways post only in #giveaway (`1444813206592950477`, the default for `/giveaway start` and `/giveaway pot`) or #leadership-chat (`1444751853500760146`, for tests). **Start giveaway** on a message only works in those two channels.
+
 ## Host panel (⚙️ on the card or the result, or `/giveaway manage`)
 
 Ephemeral, for the host and staff only:

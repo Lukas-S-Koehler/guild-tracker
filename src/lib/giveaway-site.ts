@@ -35,13 +35,13 @@ export async function namesFor(supabase: SupabaseClient, discordIds: string[]): 
 export interface SiteSlot { place: number; prize: string; discord_id: string | null; ign: string | null; status: Slot['status']; dd: Slot['dd']; rerolls: number }
 export interface SiteGiveaway {
   id: string; short: string; title: string; status: Giveaway['status']; channel_id: string; message_id: string | null;
-  host_discord_id: string; host_name: string | null; prizes: string[]; pot: string | null; daily_double: boolean;
+  host_discord_id: string; host_name: string | null; donor_name: string | null; prizes: string[]; pot: string | null; daily_double: boolean;
   ends_at: string; drawn_at: string | null; entrant_count: number; winners: SiteSlot[];
 }
 
 export const toSite = (g: Giveaway): SiteGiveaway => ({
   id: g.id, short: g.id.slice(0, 8), title: g.title, status: g.status, channel_id: g.channel_id, message_id: g.message_id,
-  host_discord_id: g.host_discord_id, host_name: g.host_name, prizes: (g.prizes ?? []).map((p) => p.label),
+  host_discord_id: g.host_discord_id, host_name: g.host_name, donor_name: g.options?.donor_name ?? null, prizes: (g.prizes ?? []).map((p) => p.label),
   pot: g.pot?.length ? g.pot.map((p) => p.label).join(' + ') : null, daily_double: !!g.options?.daily_double,
   ends_at: g.ends_at, drawn_at: g.drawn_at, entrant_count: g.entrant_count,
   winners: (g.winners ?? []).map((w) => ({
