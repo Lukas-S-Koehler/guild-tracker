@@ -228,10 +228,13 @@ export async function POST(req: NextRequest) {
         }
       } else if (change.action === 'left' || change.action === 'kicked') {
         // Mark member as inactive (left or kicked from guild)
+        // Only while they still sit in this guild: a late "left" log must not deactivate a member who
+        // already moved to another Dream guild.
         let { data: existingMember } = await supabase
           .from('members')
           .select('id')
           .eq('idlemmo_id', ignLower)
+          .eq('current_guild_id', auth.guildId)
           .maybeSingle();
 
         if (!existingMember) {

@@ -16,9 +16,9 @@ export async function POST(req: NextRequest) {
   const { data: auto } = await supabase.from('app_settings').select('value').eq('key', AUTO_SYNC_SETTING).maybeSingle();
   if (auto?.value !== 'true') return NextResponse.json({ ok: true, skipped: 'auto sync off' });
   try {
-    const plan = await planRoleSync(supabase);
+    const plan = await planRoleSync(supabase, { record: true });
     const result = await applyRoleChanges(plan.changes);
-    return NextResponse.json({ ok: true, users: plan.changes.length, unmapped: plan.unmapped.length, ...result });
+    return NextResponse.json({ ok: true, users: plan.changes.length, deferred: plan.changes.reduce((n, c) => n + c.deferred.length, 0), unmapped: plan.unmapped.length, ...result });
   } catch (err) {
     return NextResponse.json({ ok: false, error: String(err) }, { status: 500 });
   }

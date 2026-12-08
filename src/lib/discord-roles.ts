@@ -10,6 +10,11 @@
  *  - Unmapped people (no character with their discord_id) are never changed, only reported.
  *  - `discord_role_keeps` rows are never removed (e.g. assault staff who aren't officers in game).
  *  - Characters marked as joining a guild (Recruiting tab) count as members of it until they land.
+ *  - Anti-flap: `Member - X` / `Staff - X` are only removed by the full sync, and only once two runs at
+ *    least REMOVE_GRACE_MS apart agree (pending removals live in app_settings) AND guild X's members
+ *    sync is fresh. A player who joined after the last members sync, or got mapped before it, keeps the
+ *    role a staff member gave them instead of losing it and getting it back the next day.
+ *    `Retired Member` is never added while a guild role is still held.
  *
  *  - Rank ladder (D4, src/lib/achievement-ranks.ts): one rank role, the highest reached by the person's
  *    lifetime Dream XP (Dream Pass, step 15). Managed only once DreamBot has created the rank roles.
@@ -55,6 +60,18 @@ for (const g of Object.values(GUILD_ROLES)) {
   ROLE_NAMES.set(g.staff, `Staff - ${g.tag}`);
 }
 export const MANAGED_ROLES = new Set(ROLE_NAMES.keys());
+/** Member + Staff roles of every Dream guild (the ones the anti-flap rules protect). */
+const GUILD_ROLE_IDS = new Set(Object.values(GUILD_ROLES).flatMap((g) => [g.member, g.staff]));
+const MEMBER_ROLE_IDS = new Set(Object.values(GUILD_ROLES).map((g) => g.member));
+/** Role id → guilds.id, for the freshness check. */
+const GUILD_OF_ROLE = new Map(Object.entries(GUILD_ROLES).flatMap(([gid, g]) => [[g.member, gid], [g.staff, gid]] as [string, string][]));
+
+/** app_settings key: JSON { "<discord_id>:<role_id>": ISO time the removal was first planned }. */
+export const PENDING_REMOVALS_SETTING = 'discord_role_pending_removals';
+/** A guild role is removed only when the full sync planned the same removal at least this long ago. */
+const REMOVE_GRACE_MS = 20 * 3600_000;
+/** A guild whose members sync is older than this is not trusted for removals. */
+const STALE_SYNC_MS = 36 * 3600_000;
 export const roleName = (id: string) => ROLE_NAMES.get(id) ?? id;
 
 export interface RoleChange {
@@ -66,6 +83,8 @@ export interface RoleChange {
   remove: string[];
   /** Removals skipped because of a keep. */
   kept: string[];
+  /** Guild role removals held back by the anti-flap rules (waiting for a second run / fresh members sync). */
+  deferred: string[];
 }
 
 export interface RolePlan {
@@ -109,6 +128,12 @@ interface SyncCtx {
   lifetime: Map<string, number>;
   /** Member ids of the newest finished season's top 10 accounts. */
   champions: Set<string>;
+  /** 'full' = server-wide sync (may remove guild roles after the grace); 'single' = never removes them. */
+  mode: 'full' | 'single';
+  /** `${discord_id}:${role_id}` → when the removal was first planned (full mode). */
+  pending: Record<string, string>;
+  /** guilds.id whose members sync is fresh enough to trust for removals. */
+  freshGuilds: Set<string>;
 }
 
 /** Managed role ids → names, including the achievement rank roles that exist. */
@@ -119,14 +144,40 @@ export function roleNames(rankRoles: Record<string, string>): Map<string, string
   return m;
 }
 
-async function loadCtx(supabase: SupabaseClient, chars: Map<string, CharRow[]>): Promise<SyncCtx> {
-  const [keeps, rankRoles] = await Promise.all([loadKeeps(supabase), loadRankRoles(supabase)]);
+async function loadPending(supabase: SupabaseClient): Promise<Record<string, string>> {
+  const { data } = await supabase.from('app_settings').select('value').eq('key', PENDING_REMOVALS_SETTING).maybeSingle();
+  try {
+    const v = JSON.parse(data?.value ?? '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+async function loadFreshGuilds(supabase: SupabaseClient): Promise<Set<string>> {
+  const { data } = await supabase.from('guild_config').select('guild_id, settings');
+  const cutoff = Date.now() - STALE_SYNC_MS;
+  const out = new Set<string>();
+  for (const g of data ?? []) {
+    const at = (g.settings as { last_member_synced_at?: string } | null)?.last_member_synced_at;
+    if (at && Date.parse(at) >= cutoff) out.add(String(g.guild_id));
+  }
+  return out;
+}
+
+async function loadCtx(supabase: SupabaseClient, chars: Map<string, CharRow[]>, mode: SyncCtx['mode']): Promise<SyncCtx> {
+  const [keeps, rankRoles, pending, freshGuilds] = await Promise.all([
+    loadKeeps(supabase),
+    loadRankRoles(supabase),
+    mode === 'full' ? loadPending(supabase) : Promise.resolve({}),
+    mode === 'full' ? loadFreshGuilds(supabase) : Promise.resolve(new Set<string>()),
+  ]);
   const hasRanks = RANKS.some((r) => rankRoles[r.key]);
   const memberIds = Array.from(chars.values()).flat().map((c) => c.id);
   const lifetime = hasRanks ? await lifetimeXpByMember(supabase, memberIds) : new Map<string, number>();
   const latest = rankRoles[CHAMPION_KEY] ? await latestChampions(supabase) : null;
   const champions = new Set((latest?.standings ?? []).flatMap((s) => s.member_ids ?? [s.member_id]));
-  return { keeps, rankRoles, managed: new Set(roleNames(rankRoles).keys()), lifetime, champions };
+  return { keeps, rankRoles, managed: new Set(roleNames(rankRoles).keys()), lifetime, champions, mode, pending, freshGuilds };
 }
 
 /** Dream XP of a person: every character carries its account's lifetime total; take the highest. */
@@ -164,17 +215,34 @@ function diff(member: DiscordGuildMember, chars: CharRow[], ctx: SyncCtx): RoleC
   const keeps = ctx.keeps;
   const want = desiredRoles(chars, ctx);
   const have = new Set(member.roles.filter((r) => ctx.managed.has(r)));
-  const add = Array.from(want).filter((r) => !have.has(r));
+  let add = Array.from(want).filter((r) => !have.has(r));
   const removeAll = Array.from(have).filter((r) => !want.has(r));
   const kept = removeAll.filter((r) => keeps.has(`${id}:${r}`));
-  const remove = removeAll.filter((r) => !keeps.has(`${id}:${r}`));
-  if (!add.length && !remove.length && !kept.length) return null;
+  const candidates = removeAll.filter((r) => !keeps.has(`${id}:${r}`));
+  // Anti-flap: guild roles go only after the grace, on fresh data, and never from a single-user sync.
+  const graceCutoff = Date.now() - REMOVE_GRACE_MS;
+  const canRemove = (r: string) => {
+    if (!GUILD_ROLE_IDS.has(r)) return true;
+    if (ctx.mode !== 'full') return false;
+    if (!ctx.freshGuilds.has(GUILD_OF_ROLE.get(r)!)) return false;
+    const since = ctx.pending[`${id}:${r}`];
+    return !!since && Date.parse(since) <= graceCutoff;
+  };
+  const remove = candidates.filter(canRemove);
+  const deferred = candidates.filter((r) => !canRemove(r));
+  // Still holding a guild member role (kept or deferred) → not retired yet.
+  const stillMember = [...kept, ...deferred].some((r) => MEMBER_ROLE_IDS.has(r));
+  if (stillMember) add = add.filter((r) => r !== RETIRED_ROLE);
+  if (!add.length && !remove.length && !kept.length && !deferred.length) return null;
   const sorted = [...chars].sort((a, b) => Number(!!b.is_active) - Number(!!a.is_active));
-  return { discord_id: id, name: displayOf(member), characters: sorted.map((c) => c.ign), add, remove, kept };
+  return { discord_id: id, name: displayOf(member), characters: sorted.map((c) => c.ign), add, remove, kept, deferred };
 }
 
-/** Dry run over the whole server. Throws a readable error when the members intent is off. */
-export async function planRoleSync(supabase: SupabaseClient): Promise<RolePlan> {
+/**
+ * Dry run over the whole server. Throws a readable error when the members intent is off.
+ * `record` (the daily cron only): save the guild role removals planned now, so the next run may apply them.
+ */
+export async function planRoleSync(supabase: SupabaseClient, opts: { record?: boolean } = {}): Promise<RolePlan> {
   let members: DiscordGuildMember[];
   try {
     members = await listAllGuildMembers(DISCORD_SERVER_ID);
@@ -185,8 +253,10 @@ export async function planRoleSync(supabase: SupabaseClient): Promise<RolePlan> 
     throw err;
   }
   const chars = await loadCharacters(supabase);
-  const ctx = await loadCtx(supabase, chars);
+  const ctx = await loadCtx(supabase, chars, 'full');
   const changes: RoleChange[] = [];
+  const nextPending: Record<string, string> = {};
+  const now = new Date().toISOString();
   const unmapped: RolePlan['unmapped'] = [];
   for (const m of members) {
     if (!m.user || m.user.bot) continue;
@@ -197,7 +267,15 @@ export async function planRoleSync(supabase: SupabaseClient): Promise<RolePlan> 
       continue;
     }
     const d = diff(m, c, ctx);
-    if (d && (d.add.length || d.remove.length)) changes.push(d);
+    if (!d) continue;
+    // Every guild role removal planned now (applied or waiting) stays pending; resolved ones drop out.
+    for (const r of [...d.remove, ...d.deferred]) {
+      if (GUILD_ROLE_IDS.has(r)) nextPending[`${d.discord_id}:${r}`] = ctx.pending[`${d.discord_id}:${r}`] ?? now;
+    }
+    if (d.add.length || d.remove.length || d.deferred.length) changes.push(d);
+  }
+  if (opts.record) {
+    await supabase.from('app_settings').upsert({ key: PENDING_REMOVALS_SETTING, value: JSON.stringify(nextPending) });
   }
   changes.sort((a, b) => a.name.localeCompare(b.name));
   unmapped.sort((a, b) => a.name.localeCompare(b.name));
@@ -234,7 +312,8 @@ export async function syncDiscordUser(supabase: SupabaseClient, discordId: strin
   if (!member?.user) return null;
   const chars = (await loadCharacters(supabase, [discordId])).get(discordId);
   if (!chars?.length) return null;
-  const d = diff(member, chars, await loadCtx(supabase, new Map([[discordId, chars]])));
+  // Single-user mode only adds (and swaps rank / retired roles): the members data may be a day behind.
+  const d = diff(member, chars, await loadCtx(supabase, new Map([[discordId, chars]]), 'single'));
   if (!d || (!d.add.length && !d.remove.length)) return null;
   await applyRoleChanges([d]);
   return d;

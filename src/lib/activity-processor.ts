@@ -413,16 +413,18 @@ export async function processActivityEvents(
     }
   }
 
-  // Handle leave events: mark inactive
+  // Handle leave events: mark inactive — only while the character still sits in THIS guild. A late
+  // "left" log from an old guild must not deactivate someone who already moved to another Dream guild
+  // (that stripped their Discord member role until the next sync re-added it).
   for (const name of leaves) {
     const ignLower = name.toLowerCase();
     const { data: m } = await supabase
       .from('members')
-      .select('id')
+      .select('id, current_guild_id')
       .eq('idlemmo_id', ignLower)
       .maybeSingle();
 
-    if (m) {
+    if (m && String(m.current_guild_id) === String(guildId)) {
       await supabase
         .from('members')
         .update({ is_active: false })

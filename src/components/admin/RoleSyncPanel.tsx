@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { AlertCircle, Loader2, RefreshCw, Shield } from 'lucide-react';
 
-interface Change { discord_id: string; name: string; characters: string[]; add: string[]; remove: string[]; kept: string[] }
+interface Change { discord_id: string; name: string; characters: string[]; add: string[]; remove: string[]; kept: string[]; deferred?: string[] }
 interface Plan { changes: Change[]; unmapped: { discord_id: string; name: string; roles: string[] }[]; scanned: number }
 interface Keep { discord_id: string; role_id: string; role_name: string; note: string | null }
 interface RankRow { key: string; name: string; min: number; emoji: string; role_id: string | null; role_name: string | null; exists: boolean | null }
@@ -180,7 +180,10 @@ export function RoleSyncPanel() {
                       <button className="text-xs underline text-muted-foreground hover:text-foreground" onClick={() => keep(c, r)} disabled={busy !== null}>keep</button>
                     </span>
                   ))}
-                  <Button size="sm" variant="outline" className="h-7" onClick={() => apply(c.discord_id)} disabled={busy !== null}>
+                  {(c.deferred ?? []).map((r) => (
+                    <Badge key={r} variant="outline" className="text-muted-foreground" title="Held back: removed only when two daily syncs on fresh member data agree">− {rn(r)} (waiting)</Badge>
+                  ))}
+                  <Button size="sm" variant="outline" className="h-7" onClick={() => apply(c.discord_id)} disabled={busy !== null || (!c.add.length && !c.remove.length)}>
                     {busy === c.discord_id ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Apply'}
                   </Button>
                 </li>
