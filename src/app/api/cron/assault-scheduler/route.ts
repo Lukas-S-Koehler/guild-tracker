@@ -14,8 +14,13 @@ import {
   getGuildName,
   nowHHMM,
   isAssaultDay,
+  stepOffsetFromLaunch,
+  wavesFor,
+  type AssaultConfig,
+  type AssaultPingStep,
 } from '@/lib/assault-service';
-import { listTrackedGuilds, syncRunForLaunch } from '@/lib/assault-conquest-service';
+import { assaultEndUnix, listTrackedGuilds, syncRunForLaunch } from '@/lib/assault-conquest-service';
+import { nextWaveUnix } from '@/lib/assault-rsvp';
 import { todayLaunchUnix, utcDateString } from '@/lib/assault-template';
 import { runFetchWatchdog } from '@/lib/fetch-runs';
 import { createAdminClient } from '@/lib/supabase-server';
@@ -38,8 +43,8 @@ export async function POST(req: NextRequest) {
 
   const results: Array<{ guild_id: string; step_key: string; launch_date: string; ok: boolean; error?: string; skipped?: string }> = [];
 
-  // A step fires at launch + offset, which may land on a different UTC day than
-  // the launch (e.g. -1440 = 24h notice). Check launches from yesterday..+2 days.
+  // A step fires at launch (or end) + offset, which may land on a different UTC day than
+  // the launch (e.g. -1440 = 24h notice, end +24h final). Check launches from 3 days back..+2 days.
   const DAY_SPAN = [-3, -2, -1, 0, 1, 2];
 
   const supabase = createAdminClient();
@@ -60,17 +65,27 @@ export async function POST(req: NextRequest) {
 
       const launchDate = utcDateString(launchDay);
       const launchUnix = todayLaunchUnix(config.launch_time_utc, launchDay);
-      const dueSteps = steps.filter(s => {
-        const fireUnix = launchUnix + s.offset_minutes * 60;
+      // End-anchored steps (end ping, early results, next-wave cards, final) follow the real end:
+      // the game's end time once seen live, else launch + planned waves (user rule 2026-12-08).
+      let endUnix: number | null = null;
+      const endOf = async () => (endUnix ??= await assaultEndUnix(config.guild_id, launchUnix, supabase));
+      const fireOf = async (s: (typeof steps)[number]) =>
+        (s.anchor === 'end' ? await endOf() : launchUnix) + s.offset_minutes * 60;
+      const finalStep = steps.find(s => s.step_key === 'sync_25h');
+      const dueSteps: typeof steps = [];
+      for (const s of steps) {
+        // Nothing anchored to the end fires before launch; skips the end lookup on future days.
+        if (s.anchor === 'end' && nowUnix < launchUnix) continue;
+        const fireUnix = await fireOf(s);
         // Stat syncs catch up for 48h if a tick was missed (idempotent); everything else only within the grace window.
         const grace = s.step_key.startsWith('sync_') ? 48 * 3600 : GRACE_SECONDS;
-        if (nowUnix < fireUnix || nowUnix - fireUnix > grace) return false;
-        // An interim 13h update is pointless once the 25h final is due
-        if (s.step_key === 'sync_13h' && nowUnix >= launchUnix + 1500 * 60) return false;
+        if (nowUnix < fireUnix || nowUnix - fireUnix > grace) continue;
+        // Early results are pointless once the final is due
+        if (s.step_key === 'sync_13h' && finalStep && nowUnix >= (await fireOf(finalStep))) continue;
         // pre-launch notices are pointless once the assault has started
-        if (s.offset_minutes < 0 && nowUnix > launchUnix) return false;
-        return true;
-      });
+        if (s.anchor !== 'end' && s.offset_minutes < 0 && nowUnix > launchUnix) continue;
+        dueSteps.push(s);
+      }
       if (dueSteps.length === 0) continue;
 
       for (const step of dueSteps) {
@@ -97,6 +112,25 @@ export async function POST(req: NextRequest) {
             }
             continue;
           }
+          // Next-wave cards (who's assaulting + next moves + potion nudge + pinned board), a couple of
+          // hours after this wave ends, for the next scheduled wave.
+          if (step.step_key === WAVE_CARDS) {
+            try {
+              await markSent(config.guild_id, step.id, launchDate);
+            } catch {
+              results.push({ guild_id: config.guild_id, step_key: step.step_key, launch_date: launchDate, ok: true, skipped: 'claimed by another run' });
+              continue;
+            }
+            const next = await nextWaveUnix(config.guild_id);
+            if (!next) {
+              results.push({ guild_id: config.guild_id, step_key: step.step_key, launch_date: launchDate, ok: true, skipped: 'no next wave scheduled' });
+              continue;
+            }
+            const r = await postWaveCards(supabase, config.guild_id, config.announcement_channel_id, next);
+            if (!r.ok) console.warn('[assault-scheduler] wave cards', config.guild_id, r.errors);
+            results.push({ guild_id: config.guild_id, step_key: step.step_key, launch_date: launchDate, ok: r.ok, ...(r.ok ? {} : { error: r.errors.join('; ') }) });
+            continue;
+          }
           // Claim first (unique constraint) so overlapping runs can't double-post.
           try {
             await markSent(config.guild_id, step.id, launchDate);
@@ -120,11 +154,14 @@ export async function POST(req: NextRequest) {
             continue;
           }
           if (dayAhead) {
-            // Who's assaulting + next moves + potion nudge, then the pinned board fresh below it.
-            const extra = await postDayAheadRoster(supabase, config.guild_id, config.announcement_channel_id).catch((e) => ({ ok: false, errors: [String(e)] }));
-            if (!extra.ok) console.warn('[assault-scheduler] day-ahead roster', config.guild_id, extra.errors);
-            // Hand out the Assaulter role early so people see they're on for the wave.
-            await syncAssaulterRole(config.guild_id, launchUnix, supabase).catch((e) => console.warn('[assault-scheduler] assaulter role', config.guild_id, e));
+            // The cards normally go out a couple of hours after the previous wave ends (wave_cards).
+            // Only when no earlier wave posts them (first assault after a break, step off) do they come here.
+            if (!cardsComeEarlier(config, steps, launchUnix)) {
+              const extra = await postWaveCards(supabase, config.guild_id, config.announcement_channel_id, launchUnix);
+              if (!extra.ok) console.warn('[assault-scheduler] day-ahead roster', config.guild_id, extra.errors);
+            }
+            // Otherwise the cards step also hands this wave the Assaulter role; doing it now could pull
+            // the role off players still fighting the previous wave.
           }
           await setSentMessageId(config.guild_id, step.id, launchDate, res.messageId);
           results.push({ guild_id: config.guild_id, step_key: step.step_key, launch_date: launchDate, ok: true });
@@ -144,6 +181,32 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ ok: true, minute: currentHHMM, results, watchdog });
+}
+
+const WAVE_CARDS = 'wave_cards';
+
+/** Cards + pinned board for a wave, then the Assaulter role synced to its players. */
+async function postWaveCards(supabase: ReturnType<typeof createAdminClient>, guildId: string, channelId: string, waveUnix: number) {
+  const r = await postDayAheadRoster(supabase, guildId, channelId).catch((e) => ({ ok: false, errors: [String(e)] }));
+  await syncAssaulterRole(guildId, waveUnix, supabase).catch((e) => console.warn('[assault-scheduler] assaulter role', guildId, e));
+  return r;
+}
+
+/**
+ * Will an earlier wave's wave_cards step post the cards for the wave at `launchUnix`? True when the
+ * step is on and a wave launched in the 2 days before ends (planned length) at least 2h before this one.
+ */
+function cardsComeEarlier(config: AssaultConfig, steps: AssaultPingStep[], launchUnix: number) {
+  const cards = steps.find((s) => s.step_key === WAVE_CARDS);
+  if (!cards) return false;
+  for (let d = 1; d <= 2; d++) {
+    const day = new Date((launchUnix - d * 86400) * 1000);
+    if (!isAssaultDay(config, day)) continue;
+    const prev = todayLaunchUnix(config.launch_time_utc, day);
+    const fire = prev + stepOffsetFromLaunch(cards, wavesFor(config, utcDateString(day))) * 60;
+    return fire < launchUnix;
+  }
+  return false;
 }
 
 export async function GET(req: NextRequest) {

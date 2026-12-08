@@ -24,6 +24,7 @@ export async function POST(req: NextRequest) {
       step_key,
       label,
       offset_minutes,
+      anchor,
       enabled = true,
       mention_roles = [],
       message_template,
@@ -39,6 +40,8 @@ export async function POST(req: NextRequest) {
       step_key,
       label,
       offset_minutes,
+      // Only sent when it's 'end', so creating launch steps still works before the anchor migration.
+      ...(anchor === 'end' ? { anchor: 'end' as const } : {}),
       enabled,
       mention_roles,
       message_template,

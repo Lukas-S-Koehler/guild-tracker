@@ -5,6 +5,8 @@ import { postToChannelRich } from '@/lib/discord-api';
 import { formatGold } from '@/lib/utils';
 import { COLORS, podium, statFields, siteUrl, linkRow } from '@/lib/assault-embed';
 import { getCurrentSeason, storeZoneStandings, storeSeasonContributions } from '@/lib/assault-standings-service';
+import { wavesFor, type AssaultConfig } from '@/lib/assault-service';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 export interface AssaultConquestConfig {
   guild_id: string;
@@ -313,9 +315,17 @@ export async function postFinalizeEmbed(
   const avgXp = n > 0 ? Math.round(totalXp / n) : 0;
   const topKiller = [...top].sort((a, b) => b.kills - a.kills)[0];
   const startUnix = Math.floor(new Date(run.starts_at).getTime() / 1000);
+  const endUnix = Math.floor(new Date(run.ends_at).getTime() / 1000);
 
+  // XP lands when a player first logs in after the wave (user note 2026-12-08), so the early post
+  // is complete for everyone who has logged in since and only missing the ones who haven't.
   const descLines = [
-    `**${guildName}** ${final ? 'finished this wave' : 'wave progress so far'} · launched <t:${startUnix}:R>`,
+    final
+      ? `**${guildName}** finished this wave · launched <t:${startUnix}:R>`
+      : `**${guildName}** · wave ended <t:${endUnix}:R>`,
+    ...(final
+      ? []
+      : ['-# Assault XP shows up when a player first logs in after the wave. Not here or lower than expected? They just haven\'t logged in yet. Final results follow in 24h.']),
     '',
     n > 0
       ? podium(top.map(c => ({ name: c.name, level: c.level, experience: c.experience, kills: c.kills })), { max: 10, totalXp })
@@ -345,7 +355,7 @@ export async function postFinalizeEmbed(
     color: final ? COLORS.green : COLORS.orange,
     fields,
     timestamp: new Date().toISOString(),
-    footer: { text: `Season ${run.season_number ?? '?'} · ${final ? 'Final' : 'Interim'} · full stats on the website` },
+    footer: { text: `Season ${run.season_number ?? '?'} · ${final ? 'Final' : 'Not final: waiting on logins'} · full stats on the website` },
   };
 
   // Final summary opens the RSVP for the next wave, so opt-in members decide early and can hunt for it.
@@ -369,6 +379,32 @@ export async function postFinalizeEmbed(
   }
   return res.messageId ?? null;
 }
+
+/**
+ * When the wave launched at `launchUnix` ends: the game's own end time once the assault was seen
+ * live (assault_runs.ends_at from the conquest view), else launch + the planned wave count
+ * (guild default or that date's override; 1-hour waves, user rule 2026-12-08).
+ */
+export async function assaultEndUnix(guildId: string, launchUnix: number, supabase: SupabaseClient = createAdminClient()): Promise<number> {
+  const [{ data: run }, { data: cfg }] = await Promise.all([
+    supabase
+      .from('assault_runs')
+      .select('ends_at')
+      .eq('guild_id', guildId)
+      .gte('starts_at', new Date((launchUnix - 3 * 3600) * 1000).toISOString())
+      .lte('starts_at', new Date((launchUnix + 3 * 3600) * 1000).toISOString())
+      .order('starts_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase.from('assault_configs').select('*').eq('guild_id', guildId).maybeSingle(),
+  ]);
+  const ends = run?.ends_at ? Math.floor(new Date(run.ends_at as string).getTime() / 1000) : NaN;
+  if (Number.isFinite(ends) && ends > launchUnix) return ends;
+  return launchUnix + plannedWaves(cfg as AssaultConfig | null, launchUnix) * 3600;
+}
+
+const plannedWaves = (cfg: Pick<AssaultConfig, 'wave_count' | 'wave_overrides'> | null, launchUnix: number) =>
+  wavesFor(cfg, new Date(launchUnix * 1000).toISOString().slice(0, 10));
 
 /** Find the run for a scheduled launch (±3h of launch), discovering it via the conquest view if needed. */
 /**
@@ -431,6 +467,7 @@ export async function findRunForLaunch(
     if (!config.tracked_zone_id) return null;
     // Automatic paths only record a wave if there is actually unattributed XP (avoids empty runs for idle guilds)
     if (opts.requireActivity && (await activityDelta(config, config.tracked_zone_id, launchUnix)) <= 0) return null;
+    const endsUnix = await assaultEndUnix(config.guild_id, launchUnix, supabase);
     return upsertRun({
       guild_id: config.guild_id,
       external_guild_id: config.external_guild_id!,
@@ -439,7 +476,7 @@ export async function findRunForLaunch(
       zone_name: config.zone_name,
       season_number: null,
       starts_at: new Date(launchUnix * 1000).toISOString(),
-      ends_at: new Date((launchUnix + 9 * 3600) * 1000).toISOString(),
+      ends_at: new Date(endsUnix * 1000).toISOString(),
     });
   };
   for (const zone of Object.values(view.zones)) {
@@ -463,7 +500,7 @@ export async function findRunForLaunch(
   return scheduled();
 }
 
-/** Scheduled stat sync (+13h interim, +25h final). Posts a stats embed to the announcement channel. */
+/** Scheduled stat sync (end +2h early results, end +24h final). Posts a stats embed to the announcement channel. */
 export async function syncRunForLaunch(
   config: AssaultConquestConfig,
   launchUnix: number,
@@ -481,7 +518,7 @@ export async function syncRunForLaunch(
   const { data: fresh } = await supabase.from('assault_runs').select('*').eq('id', run.id).single();
   if (opts.post !== false) {
     await postFinalizeEmbed((fresh ?? run) as AssaultRunRow, config, top, {
-      label: final ? 'Assault Final Stats' : 'Assault Update',
+      label: final ? 'Assault Final Stats' : 'Assault Results (not final)',
       final,
       wave,
     });
@@ -494,7 +531,7 @@ export async function syncRunForLaunch(
  * Self-healing: for recent scheduled launches whose wave isn't synced yet, record + finalize it.
  * Runs hourly from the collector. Works for the configured location plus any location this guild
  * already has runs in this season. Only acts when there is unattributed XP, and never posts
- * (the scheduler's 25h sync posts). Late-arriving XP simply lands in the next wave's delta.
+ * (the scheduler's end +24h final sync posts). Late-arriving XP simply lands in the next wave's delta.
  */
 export async function healWaves(
   configs: Array<AssaultConquestConfig & { launch_time_utc: string; weekdays: number[] | null; season_start: string | null; season_end: string | null }>,
@@ -519,7 +556,8 @@ export async function healWaves(
       const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + d, 12));
       if (!isScheduledDay(cfg, day)) continue;
       const launchUnix = launchUnixFor(cfg.launch_time_utc, day);
-      const endsUnix = launchUnix + 9 * 3600;
+      if (nowUnix < launchUnix + 2 * 3600) continue; // no wave ends sooner than 1h; skip the lookup
+      const endsUnix = await assaultEndUnix(cfg.guild_id, launchUnix, supabase);
       if (nowUnix < endsUnix + 2 * 3600 || nowUnix > launchUnix + 72 * 3600) continue;
 
       for (const zoneId of Array.from(zoneIds)) {

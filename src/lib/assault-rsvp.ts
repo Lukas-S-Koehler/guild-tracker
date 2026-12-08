@@ -69,8 +69,9 @@ export function rsvpComponents(guildId: string, waveUnix: number) {
 
 
 /**
- * Characters counted for a wave: auto with no answer = in, any in/maybe answer (user rule
- * 2026-11-29: prep pings only reach in + maybe). Lightweight: no full roster build.
+ * Characters pinged for a wave (Assaulter role): everyone on the roster except a "no" answer
+ * (user rule 2026-12-08): in, maybe, auto with no answer, and opt-in with no answer yet.
+ * Default-not-assaulting ('none') only joins with an in/maybe answer. Lightweight: no full roster build.
  */
 export async function waveAssaulters(guildId: string, waveUnix: number, supabase: SupabaseClient = createAdminClient()) {
   const [{ data: roster }, answers] = await Promise.all([
@@ -83,7 +84,7 @@ export async function waveAssaulters(guildId: string, waveUnix: number, supabase
       ign: r.ign as string,
       effective: effectiveRsvp((r.participation ?? 'auto') as 'auto' | 'opt_in' | 'none', answers.get(r.member_id as string) ?? null),
     }))
-    .filter((r) => r.effective === 'in' || r.effective === 'maybe');
+    .filter((r) => r.effective === 'in' || r.effective === 'maybe' || r.effective === 'no_reply');
 }
 
 /** Discord user per character: members.discord_id, else the claimed account's linked Discord (alts included). */

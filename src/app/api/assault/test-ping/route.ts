@@ -1,8 +1,8 @@
 import { renderRolePing } from '@/lib/assault-ping-targets';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuth, isErrorResponse } from '@/lib/auth-helpers';
-import { getAssaultConfig, getStep, getGuildName, launchUnixForStep } from '@/lib/assault-service';
-import { buildTemplateVars } from '@/lib/assault-template';
+import { getAssaultConfig, getStep, getGuildName, launchUnixForStep, stepOffsetFromLaunch, wavesFor } from '@/lib/assault-service';
+import { buildTemplateVars, utcDateString } from '@/lib/assault-template';
 import { postToChannel } from '@/lib/discord-api';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'No announcement_channel_id configured' }, { status: 400 });
     }
 
-    const launchUnix = launchUnixForStep(config, step.offset_minutes);
+    const launchUnix = launchUnixForStep(config, stepOffsetFromLaunch(step, wavesFor(config, utcDateString())));
     const guildName = await getGuildName(auth.guildId);
     const vars = buildTemplateVars(config, guildName, launchUnix);
     const content = `🧪 **[TEST]** ` + renderRolePing(step, vars);

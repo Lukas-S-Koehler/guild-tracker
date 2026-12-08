@@ -1,8 +1,8 @@
 import { renderRolePing } from '@/lib/assault-ping-targets';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuth, isErrorResponse } from '@/lib/auth-helpers';
-import { getAssaultConfig, getStep, getGuildName, launchUnixForStep } from '@/lib/assault-service';
-import { buildTemplateVars } from '@/lib/assault-template';
+import { getAssaultConfig, getStep, getGuildName, launchUnixForStep, stepOffsetFromLaunch, wavesFor } from '@/lib/assault-service';
+import { buildTemplateVars, utcDateString } from '@/lib/assault-template';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,8 +20,8 @@ export async function POST(req: NextRequest) {
     const config = await getAssaultConfig(auth.guildId);
     if (!config) return NextResponse.json({ error: 'No assault config' }, { status: 404 });
 
-    const launchUnix = launchUnixForStep(config, step.offset_minutes);
-    const fireUnix = launchUnix + step.offset_minutes * 60;
+    const launchUnix = launchUnixForStep(config, stepOffsetFromLaunch(step, wavesFor(config, utcDateString())));
+    const fireUnix = launchUnix + stepOffsetFromLaunch(step, wavesFor(config, utcDateString(new Date(launchUnix * 1000)))) * 60;
     const guildName = await getGuildName(auth.guildId);
     const vars = buildTemplateVars(config, guildName, launchUnix);
     const rendered = renderRolePing(step, vars);

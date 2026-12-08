@@ -1,11 +1,14 @@
+import { clampWaves, DEFAULT_WAVES, guildMobRange } from '@/lib/assault-plan-static';
+
 export interface AssaultConfigLite {
   guild_id: string;
   zone_name: string;
   level_range: string;
   shrine_info: string;
-  target_mob_count: string;
   enemy_priority: EnemyEntry[];
   member_role_id: string | null;
+  wave_count?: number | null;
+  wave_overrides?: Record<string, number> | null;
   staff_role_id: string | null;
 }
 
@@ -22,10 +25,13 @@ export interface TemplateVars {
   zone_name: string;
   level_range: string;
   shrine_info: string;
+  /** Stockpile range for the planned waves, 3-hit to 2-hit player (e.g. "8.6k–13k"). */
   target_mob_count: string;
+  waves: string;
   mob_order: string;
   launch_timestamp: string;
   launch_relative: string;
+  end_timestamp: string;
 }
 
 /** Substitute {{var}} tokens. Unknown vars rendered as empty string. */
@@ -50,6 +56,7 @@ export function buildTemplateVars(
   guildName: string,
   launchUnixSeconds: number
 ): TemplateVars {
+  const waves = clampWaves(config.wave_overrides?.[utcDateString(new Date(launchUnixSeconds * 1000))] ?? config.wave_count ?? DEFAULT_WAVES);
   return {
     member_role: config.member_role_id ? `<@&${config.member_role_id}>` : '',
     staff_role: config.staff_role_id ? `<@&${config.staff_role_id}>` : '',
@@ -57,10 +64,12 @@ export function buildTemplateVars(
     zone_name: config.zone_name,
     level_range: config.level_range,
     shrine_info: config.shrine_info,
-    target_mob_count: config.target_mob_count,
+    target_mob_count: guildMobRange(waves),
+    waves: String(waves),
     mob_order: formatMobOrder(config.enemy_priority ?? []),
     launch_timestamp: `<t:${launchUnixSeconds}:t>`,
     launch_relative: `<t:${launchUnixSeconds}:R>`,
+    end_timestamp: `<t:${launchUnixSeconds + waves * 3600}:t>`,
   };
 }
 

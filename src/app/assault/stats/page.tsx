@@ -168,7 +168,7 @@ export default function AssaultStatsPage() {
                           <div className="text-xs text-muted-foreground">{w.guild_name} · {new Date(w.starts_at).toLocaleDateString()}</div>
                         </div>
                         <span
-                          title={w.status === 'finalized' ? 'Final' : 'In progress / interim'}
+                          title={w.status === 'finalized' ? 'Final' : 'Not final yet: XP lands as players log in'}
                           className={`h-2 w-2 rounded-full mb-1 ${w.status === 'finalized' ? 'bg-emerald-500' : 'bg-amber-400'}`}
                         />
                       </div>

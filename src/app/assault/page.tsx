@@ -160,7 +160,7 @@ function GuildHero({ g, standings, nowMs }: { g: GuildSummary; standings: Standi
             <div className="text-xs text-muted-foreground mb-0.5 flex items-center gap-1.5">
               Last assault
               {g.last_run && g.last_run.status !== 'finalized' && (
-                <span title="Data is still being collected; final numbers after the 25h sync" className="inline-flex items-center gap-1 text-[10px] text-amber-400/90">
+                <span title="Data is still being collected; final numbers a day after the wave ends (XP lands as players log in)" className="inline-flex items-center gap-1 text-[10px] text-amber-400/90">
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />not final
                 </span>
               )}

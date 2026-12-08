@@ -19,7 +19,7 @@ then the `add-*.sql` feature migrations.
 - Discord/alts/warnings: `add-discord-alts-warnings`, `add-alt-source`, `add-bumps`, `raid-reminders`
 - Assault: `assault-planner`, `assault-planner-seed`, `assault-potions*`, `assault-waves`, `assault-conquest`,
   `assault-standings`, `assault-stat-sync`, `assault-checklist-discord`, `assault-24h-notice`,
-  `assault-rework-2026-11`, `world-locations`
+  `assault-rework-2026-11`, `world-locations`, `assault-length` (wave count + overrides, end-anchored steps: run after deploy)
 - Combat: `add-combat-enemies`, `combat-tool`, `combat-tool-v2`
 - Accounts: `account-claims` → `claims-one-per-user`
 - Members: `add-member-combat-level` (lazy-filled on /me)

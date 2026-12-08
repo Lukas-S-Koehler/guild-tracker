@@ -1,8 +1,9 @@
 /**
  * Who an assault ping step reaches (user rule 2026-11-29):
  *  - day-ahead notices (offset ≤ -24h) keep the member role, so opt-in members see the RSVP buttons;
- *  - every later ping (prep, launch, refresh, final call) mentions only the players whose
- *    characters are in or maybe for that wave (auto with no answer counts as in).
+ *  - every later ping (prep, launch, refresh, final call, assault over) mentions only the players
+ *    pinged for that wave: in, maybe, auto or opt-in with no answer; only a "no" drops someone
+ *    (user rule 2026-12-08).
  * The member role (`{{member_role}}` or the step's mention_roles) is swapped for the guild's
  * Assaulter role, synced to exactly those players right before the ping (assault-ping-role.ts,
  * user rule 2026-12-04). If the role can't be synced, the players are mentioned by name instead.

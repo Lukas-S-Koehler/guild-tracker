@@ -22,7 +22,7 @@ import {
   Gauge,
 } from 'lucide-react';
 import { GearGuide } from '@/components/assault/GearGuide';
-import { HITS_TO_KILL, FIVE_PS, TERRITORY_BOOSTS as SHARED_TERRITORY, EXP_REWARDS as SHARED_EXP, KILL_REWARDS as SHARED_KILL } from '@/lib/assault-plan-static';
+import { hitsTable, guildMobRange, DEFAULT_WAVES, MAX_WAVES, FIVE_PS, TERRITORY_BOOSTS as SHARED_TERRITORY, EXP_REWARDS as SHARED_EXP, KILL_REWARDS as SHARED_KILL } from '@/lib/assault-plan-static';
 
 const SHARD_ICON = 'https://cdn.idle-mmo.com/cdn-cgi/image/width=20,height=20,format=auto/uploaded/skins/01JVYWCX6QE35GBJQ9TV02G033.png';
 
@@ -58,7 +58,7 @@ const COMMON_MISTAKES: { title: string; fix: string }[] = [
   { title: 'Ignoring hit chance.', fix: 'Every miss is a wasted swing. Below ~75% you need far more AP for the same hits.' },
   { title: 'Scaling enemies up before 2-hitting them at base level.', fix: 'More EXP per kill only pays if the kill speed holds.' },
   { title: 'Stacking two potions with the same effect.', fix: 'POTG + Strike Essence both give Battle XP: only one counts.' },
-  { title: 'Arriving with a thin stockpile.', fix: 'Hunt 4,000–10,000+ mobs (+10–20% for flees). Out of mobs = out of the assault.' },
+  { title: 'Arriving with a thin stockpile.', fix: 'Hunt what one assault burns: wave hours ÷ your time per kill, +10–20% for flees (table above, your own number on your roster card). Out of mobs = out of the assault.' },
 ];
 
 const toneFor = (place: string) => RANK_TONES[place] ?? 'text-muted-foreground';
@@ -92,6 +92,8 @@ export default function AssaultGuidePage() {
   const [selectedZone, setSelectedZone] = useState<string | null>(null);
   const [plan, setPlan] = useState<ZonePlanResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  // Assault length in 1-hour waves (9 default, up to 13): kills and stockpile scale with it.
+  const [waves, setWaves] = useState(DEFAULT_WAVES);
 
   useEffect(() => {
     fetch('/api/assault/plan/zones')
@@ -188,25 +190,35 @@ export default function AssaultGuidePage() {
               <div className="text-xs text-muted-foreground mt-0.5">You fight the mobs you hunted beforehand. No stockpile, no kills, however good your gear is.</div>
             </div>
           </div>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span>Assault length</span>
+            <select className="border rounded px-2 py-1 bg-background text-sm text-foreground" value={waves} onChange={(e) => setWaves(Number(e.target.value))}>
+              {Array.from({ length: MAX_WAVES }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>{n} {n === 1 ? 'wave' : 'waves'} ({n}h)</option>
+              ))}
+            </select>
+            <span>Your own stockpile target (from your hits) is on your roster card.</span>
+          </div>
           <div className="rounded-lg border overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-muted/50 text-muted-foreground text-xs">
                 <tr>
                   <th className="text-left px-3 py-2">Hits to kill</th>
                   <th className="text-left px-3 py-2">Time / kill</th>
-                  <th className="text-left px-3 py-2">Kills / 9h window</th>
+                  <th className="text-left px-3 py-2">Kills / {waves}h</th>
+                  <th className="text-left px-3 py-2">Stockpile (+10–20%)</th>
                   <th className="text-left px-3 py-2">vs 2 hits</th>
                 </tr>
               </thead>
               <tbody>
-                {HITS_TO_KILL.map((h) => {
-                  const base = Number(HITS_TO_KILL[0].kills.replace(/,/g, ''));
-                  const pct = Math.round((Number(h.kills.replace(/,/g, '')) / base) * 100);
+                {hitsTable(waves).map((h, _i, all) => {
+                  const pct = Math.round((h.kills / all[0].kills) * 100);
                   return (
                     <tr key={h.hits} className={`border-t ${h.hits === 2 ? 'bg-green-500/5' : ''}`}>
                       <td className="px-3 py-1.5 font-mono">{h.hits}</td>
                       <td className="px-3 py-1.5">{h.time}</td>
-                      <td className="px-3 py-1.5 font-mono tabular-nums">{h.kills}</td>
+                      <td className="px-3 py-1.5 font-mono tabular-nums">{h.kills.toLocaleString('en-US')}</td>
+                      <td className="px-3 py-1.5 font-mono tabular-nums">{h.target.low.toLocaleString('en-US')}–{h.target.high.toLocaleString('en-US')}</td>
                       <td className={`px-3 py-1.5 font-mono tabular-nums ${h.hits === 2 ? 'text-green-500' : 'text-amber-500'}`}>
                         {h.hits === 2 ? 'max' : `−${100 - pct}%`}
                       </td>
@@ -275,7 +287,7 @@ export default function AssaultGuidePage() {
                 </Badge>
               </div>
               <p className="text-muted-foreground">
-                Stockpile <strong className="text-foreground">4,000–10,000+ mobs</strong> (+10–20% flee buffer).
+                Stockpile <strong className="text-foreground">{guildMobRange(waves)} mobs</strong> for {waves} waves (3 hits → 2 hits, +10–20% flee buffer).
                 Hunting pet Lv {plan.level_min ?? '?'}+ required to auto-hunt here.
               </p>
               <div className="rounded-lg border divide-y">

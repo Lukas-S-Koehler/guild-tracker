@@ -13,6 +13,8 @@ export interface PingStep {
   step_key: string;
   label: string;
   offset_minutes: number;
+  /** 'end' = offset from the assault's end (launch + waves); default 'launch'. */
+  anchor?: 'launch' | 'end' | null;
   enabled: boolean;
   mention_roles: string[];
   message_template: string;
@@ -43,6 +45,7 @@ export default function PingTimeline({
     step_key: '',
     label: '',
     offset_minutes: 0,
+    anchor: 'launch' as 'launch' | 'end',
     enabled: true,
     mention_roles: [] as string[],
     message_template: '',
@@ -68,8 +71,8 @@ export default function PingTimeline({
         return (
           <div key={s.id} className="border rounded">
             <div className="flex items-center gap-2 p-2 bg-muted/30">
-              <Badge variant="outline" className="font-mono w-16 justify-center">
-                {s.offset_minutes >= 0 ? '+' : ''}{s.offset_minutes}m
+              <Badge variant="outline" className="font-mono min-w-16 justify-center">
+                {s.anchor === 'end' ? 'end ' : ''}{s.offset_minutes >= 0 ? '+' : ''}{s.offset_minutes}m
               </Badge>
               <span className="font-medium flex-1">{s.label}</span>
               <code className="text-xs text-muted-foreground">{s.step_key}</code>
@@ -108,8 +111,11 @@ export default function PingTimeline({
               <Input value={newStep.label} onChange={e => setNewStep(s => ({ ...s, label: e.target.value }))} />
             </div>
             <div>
-              <Label>Offset (min, negative = before launch)</Label>
-              <Input type="number" value={newStep.offset_minutes} onChange={e => setNewStep(s => ({ ...s, offset_minutes: Number(e.target.value) }))} />
+              <Label>Offset (min, negative = before)</Label>
+              <div className="flex gap-1">
+                <AnchorSelect value={newStep.anchor} onChange={a => setNewStep(s => ({ ...s, anchor: a }))} />
+                <Input type="number" value={newStep.offset_minutes} onChange={e => setNewStep(s => ({ ...s, offset_minutes: Number(e.target.value) }))} />
+              </div>
             </div>
           </div>
           <div>
@@ -128,7 +134,7 @@ export default function PingTimeline({
               onClick={async () => {
                 await onCreate(newStep);
                 setCreating(false);
-                setNewStep({ step_key: '', label: '', offset_minutes: 0, enabled: true, mention_roles: [], message_template: '' });
+                setNewStep({ step_key: '', label: '', offset_minutes: 0, anchor: 'launch', enabled: true, mention_roles: [], message_template: '' });
               }}
             >
               Create
@@ -165,6 +171,7 @@ function StepEditor({
       await onUpdate(step.id, {
         label: draft.label,
         offset_minutes: draft.offset_minutes,
+        ...((draft.anchor ?? 'launch') !== (step.anchor ?? 'launch') ? { anchor: draft.anchor === 'end' ? 'end' as const : 'launch' as const } : {}),
         mention_roles: draft.mention_roles,
         message_template: draft.message_template,
       });
@@ -180,7 +187,10 @@ function StepEditor({
         </div>
         <div>
           <Label>Offset (min)</Label>
-          <Input type="number" value={draft.offset_minutes} onChange={e => setDraft(d => ({ ...d, offset_minutes: Number(e.target.value) }))} />
+          <div className="flex gap-1">
+            <AnchorSelect value={draft.anchor === 'end' ? 'end' : 'launch'} onChange={a => setDraft(d => ({ ...d, anchor: a }))} />
+            <Input type="number" value={draft.offset_minutes} onChange={e => setDraft(d => ({ ...d, offset_minutes: Number(e.target.value) }))} />
+          </div>
         </div>
         <div>
           <Label>Mention Role IDs (comma)</Label>
@@ -199,7 +209,8 @@ function StepEditor({
           className="font-mono text-xs"
         />
         <p className="text-xs text-muted-foreground mt-1">
-          Vars: {'{{member_role}} {{staff_role}} {{guild_name}} {{zone_name}} {{shrine_info}} {{mob_order}} {{launch_timestamp}} {{launch_relative}}'}
+          Vars: {'{{member_role}} {{staff_role}} {{guild_name}} {{zone_name}} {{shrine_info}} {{mob_order}} {{launch_timestamp}} {{launch_relative}} {{end_timestamp}} {{waves}} {{target_mob_count}}'}
+          <br />{'{{member_role}}'} on pings after the day-ahead notice becomes the Assaulter role (everyone except a &quot;no&quot;).
         </p>
       </div>
       <div className="flex gap-2">
@@ -215,5 +226,20 @@ function StepEditor({
         </div>
       )}
     </div>
+  );
+}
+
+/** Offset from launch or from the assault's end (launch + waves; the real end once the assault is live). */
+function AnchorSelect({ value, onChange }: { value: 'launch' | 'end'; onChange: (v: 'launch' | 'end') => void }) {
+  return (
+    <select
+      className="border rounded px-1 text-sm bg-background"
+      value={value}
+      onChange={e => onChange(e.target.value === 'end' ? 'end' : 'launch')}
+      title="Launch: offset from launch. End: offset from when the assault ends."
+    >
+      <option value="launch">launch</option>
+      <option value="end">end</option>
+    </select>
   );
 }

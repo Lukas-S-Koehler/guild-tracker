@@ -8,6 +8,7 @@ const EDITABLE_KEYS = [
   'step_key',
   'label',
   'offset_minutes',
+  'anchor',
   'enabled',
   'mention_roles',
   'message_template',

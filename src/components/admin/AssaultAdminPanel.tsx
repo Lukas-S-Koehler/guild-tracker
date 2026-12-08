@@ -11,6 +11,7 @@ import GuildStatusCard, { type StatusValue } from '@/components/assault/GuildSta
 import ZoneEditor, { type ZoneValue } from '@/components/assault/ZoneEditor';
 import PingTimeline, { type PingStep } from '@/components/assault/PingTimeline';
 import ChannelRoleMapping, { type MappingValue } from '@/components/assault/ChannelRoleMapping';
+import { clampWaves, DEFAULT_WAVES, MAX_WAVES, guildMobRange } from '@/lib/assault-plan-static';
 
 interface AssaultConfig {
   id: string;
@@ -22,8 +23,9 @@ interface AssaultConfig {
   tracked_zone_id?: number | null;
   level_range: string;
   shrine_info: string;
-  target_mob_count: string;
   enemy_priority: { name: string; level: number; gold_per_hr: number }[];
+  wave_count?: number | null;
+  wave_overrides?: Record<string, number> | null;
   discord_guild_id: string | null;
   announcement_channel_id: string | null;
   member_role_id: string | null;
@@ -110,6 +112,76 @@ function ScheduleEditor({
         }
       >
         Save schedule
+      </Button>
+    </div>
+  );
+}
+
+const utcDate = (unix: number) => new Date(unix * 1000).toISOString().slice(0, 10);
+const wavesOn = (c: Pick<AssaultConfig, 'wave_count' | 'wave_overrides'>, date: string) =>
+  clampWaves(c.wave_overrides?.[date] ?? c.wave_count ?? DEFAULT_WAVES);
+
+/** Assault length: default 1-hour waves (1–13) plus per-date overrides (user rule 2026-12-08). */
+function WavesEditor({
+  value,
+  nextLaunch,
+  onSave,
+}: {
+  value: Pick<AssaultConfig, 'wave_count' | 'wave_overrides'>;
+  nextLaunch: number | null;
+  onSave: (patch: Partial<AssaultConfig>) => void;
+}) {
+  const [waves, setWaves] = useState(clampWaves(value.wave_count ?? DEFAULT_WAVES));
+  const [overrides, setOverrides] = useState<Record<string, number>>(value.wave_overrides ?? {});
+  const [newDate, setNewDate] = useState(nextLaunch ? utcDate(nextLaunch) : '');
+  const [newWaves, setNewWaves] = useState(waves);
+  const today = new Date().toISOString().slice(0, 10);
+  const upcoming = Object.entries(overrides).filter(([d]) => d >= today).sort(([a], [b]) => a.localeCompare(b));
+
+  const waveSelect = (v: number, set: (n: number) => void) => (
+    <select className="border rounded px-2 py-1 bg-background text-sm" value={v} onChange={(e) => set(Number(e.target.value))}>
+      {Array.from({ length: MAX_WAVES }, (_, i) => i + 1).map((n) => (
+        <option key={n} value={n}>{n} {n === 1 ? 'wave' : 'waves'} ({n}h)</option>
+      ))}
+    </select>
+  );
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 flex-wrap text-sm">
+        <span className="font-medium">Default length</span>
+        {waveSelect(waves, setWaves)}
+        <span className="text-xs text-muted-foreground">Stockpile per player ≈ {guildMobRange(waves)} mobs (3 hits → 2 hits, +10–20% flee)</span>
+      </div>
+      <div className="space-y-1">
+        <div className="text-sm font-medium">Different length on a date (UTC launch date)</div>
+        {upcoming.length === 0 && <p className="text-xs text-muted-foreground">No overrides.</p>}
+        {upcoming.map(([d, n]) => (
+          <div key={d} className="flex items-center gap-2 text-sm">
+            <span className="font-mono w-28">{d}</span>
+            <span>{n} waves</span>
+            <Button size="sm" variant="ghost" onClick={() => setOverrides((o) => { const c = { ...o }; delete c[d]; return c; })}>Remove</Button>
+          </div>
+        ))}
+        <div className="flex items-center gap-2 flex-wrap">
+          <input type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} className="border rounded px-2 py-1 bg-background text-sm" />
+          {waveSelect(newWaves, setNewWaves)}
+          <Button size="sm" variant="outline" disabled={!newDate} onClick={() => setOverrides((o) => ({ ...o, [newDate]: newWaves }))}>Add</Button>
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        End-anchored pings (assault over, early results, next-wave cards, final results) follow this. Once the assault is live, the game&apos;s own end time wins.
+      </p>
+      <Button
+        onClick={() =>
+          onSave({
+            wave_count: waves,
+            // Past dates are dropped on save.
+            wave_overrides: Object.fromEntries(Object.entries(overrides).filter(([d]) => d >= today)),
+          })
+        }
+      >
+        Save length
       </Button>
     </div>
   );
@@ -226,9 +298,10 @@ function GuildPanel({ guildId, guildName, onMsg }: {
     zone_name: config.zone_name,
     level_range: config.level_range,
     shrine_info: config.shrine_info,
-    target_mob_count: config.target_mob_count,
     enemy_priority: config.enemy_priority ?? [],
   };
+  const nextWaves = nextLaunch ? wavesOn(config, utcDate(nextLaunch)) : clampWaves(config.wave_count ?? DEFAULT_WAVES);
+  const fromLaunch = (s: PingStep) => (s.anchor === 'end' ? nextWaves * 60 : 0) + s.offset_minutes;
   const mapping: MappingValue = {
     discord_guild_id: config.discord_guild_id,
     announcement_channel_id: config.announcement_channel_id,
@@ -254,11 +327,14 @@ function GuildPanel({ guildId, guildName, onMsg }: {
                 {new Date(nextLaunch * 1000).toLocaleString([], { weekday: 'long', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                 <span className="ml-2 text-sm font-normal text-muted-foreground">({formatCountdown(nextLaunch)})</span>
               </div>
+              <div className="text-sm text-muted-foreground">
+                {nextWaves} waves · ends {new Date((nextLaunch + nextWaves * 3600) * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}
+              </div>
               <ul className="text-sm space-y-1">
                 {[...steps]
-                  .sort((a, b) => a.offset_minutes - b.offset_minutes)
+                  .sort((a, b) => fromLaunch(a) - fromLaunch(b))
                   .map((s) => {
-                    const fireUnix = nextLaunch + s.offset_minutes * 60;
+                    const fireUnix = nextLaunch + fromLaunch(s) * 60;
                     return (
                       <li key={s.id} className={`flex gap-3 ${s.enabled ? '' : 'opacity-50 line-through'}`}>
                         <span className="font-mono w-40 shrink-0">
@@ -285,12 +361,24 @@ function GuildPanel({ guildId, guildName, onMsg }: {
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>Location & Enemy Loadout</CardTitle></CardHeader>
-        <CardContent><ZoneEditor value={zone} onSave={patchConfig} /></CardContent>
+        <CardHeader><CardTitle>Assault Length</CardTitle><CardDescription>1-hour waves, up to {MAX_WAVES}</CardDescription></CardHeader>
+        <CardContent>
+          <WavesEditor
+            key={`${config.wave_count}-${JSON.stringify(config.wave_overrides ?? {})}`}
+            value={{ wave_count: config.wave_count, wave_overrides: config.wave_overrides }}
+            nextLaunch={nextLaunch}
+            onSave={patchConfig}
+          />
+        </CardContent>
       </Card>
 
       <Card>
-        <CardHeader><CardTitle>Ping Timeline</CardTitle><CardDescription>Offsets relative to launch time</CardDescription></CardHeader>
+        <CardHeader><CardTitle>Location & Enemy Loadout</CardTitle></CardHeader>
+        <CardContent><ZoneEditor value={zone} waves={nextWaves} onSave={patchConfig} /></CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader><CardTitle>Ping Timeline</CardTitle><CardDescription>Offsets relative to launch, or to the assault&apos;s end for &quot;end&quot; steps</CardDescription></CardHeader>
         <CardContent>
           <PingTimeline
             steps={steps}

@@ -1,8 +1,8 @@
 /**
  * Assaulter role (user rule 2026-12-04): instead of listing every in/maybe player by name, each
- * assault guild has one Discord role, `Assaulter - <TAG>`, held by exactly the people whose
- * characters are in or maybe for the next wave (auto with no answer counts as in). Prep / launch /
- * final-call pings mention that role once.
+ * assault guild has one Discord role, `Assaulter - <TAG>`, held by exactly the people pinged for
+ * the next wave: in, maybe, or no answer (auto or opt-in); only a "no" drops someone (user rule
+ * 2026-12-08). Prep / launch / final-call / assault-over pings mention that role once.
  *
  *  - DreamBot finds the role by name and creates it if missing (not mentionable: DreamBot is admin
  *    and may ping it anyway, members can't).

@@ -18,6 +18,7 @@ import { GUIDE_SITE_URL } from '@/lib/game-guide';
 import { buildRoster, type Roster, type RosterRow } from '@/lib/assault-roster';
 import { TIERS, TRACKS, belowMinimum, evaluateGoals, meetsMinimum, mergeGoals, prerequisites, reminders, type GoalSet } from '@/lib/roster-goals';
 import { fmtGold } from '@/lib/roster-moves';
+import { DEFAULT_WAVES, formatMobTarget, mobTarget, playerSecPerKill } from '@/lib/assault-plan-static';
 import { discordIdsFor, rsvpComponents } from '@/lib/assault-rsvp';
 import { postToChannelRich } from '@/lib/discord-api';
 import { defaultButtons, discordRosterCharacters } from '@/lib/roster-default-discord';
@@ -169,7 +170,14 @@ export async function buildRosterBoard(supabase: SupabaseClient, guildId: string
 const RSVP_EMOJI: Record<string, string> = { in: '✅', maybe: '🤔' };
 
 /** One overview line: answer, name, CL, readiness, the single next best move. */
-function overviewLine(r: RosterRow, goals: GoalSet) {
+/** Mobs this player should stockpile for `waves` hours at their pace here (null without gear on /combat). */
+export function rowMobTarget(r: RosterRow, waves: number) {
+  if (!r.battle.computed) return null;
+  const pace = playerSecPerKill(r.battle.enemies.map((e) => e.hits));
+  return pace ? mobTarget(waves, pace) : null;
+}
+
+function overviewLine(r: RosterRow, goals: GoalSet, waves: number) {
   const results = evaluateGoals(r, goals);
   const setup = prerequisites(r).filter((p) => !p.ok);
   const ready = setup.length ? '🔴' : meetsMinimum(r, results) ? '🟢' : '🟠';
@@ -183,11 +191,13 @@ function overviewLine(r: RosterRow, goals: GoalSet) {
     : move.kind === 'setup'
       ? `⚙️ ${move.detail ?? move.title}`
       : `${move.title}${move.cost != null ? ` · ${fmtGold(move.cost)}g${move.costNote ? ` ${move.costNote}` : ''}` : ''}${move.toTier ? ` → ${TIER_EMOJI[move.toTier]}` : ''}`;
-  return `${RSVP_EMOJI[r.rsvp.effective] ?? ''} ${ready} **${r.ign}** CL ${r.combat_level ?? '?'} — ${next}`;
+  const target = rowMobTarget(r, waves);
+  return `${RSVP_EMOJI[r.rsvp.effective] ?? ''} ${ready} **${r.ign}** CL ${r.combat_level ?? '?'}${target ? ` · 📦 ${formatMobTarget(target)}` : ''} — ${next}`;
 }
 
 /**
- * Wave overview, posted with the day-ahead notice: everyone in or maybe, their readiness
+ * Wave overview, posted a couple of hours after the previous wave ends (or with the day-ahead
+ * notice when no earlier wave posts it): everyone in or maybe, their readiness, stockpile target
  * (🟢 meets the minimum · 🟠 below it · 🔴 setup missing) and their top next move, plus a ping
  * for players who still have no own potion loadout.
  */
@@ -201,12 +211,13 @@ export async function buildWaveOverview(supabase: SupabaseClient, guildId: strin
   if (!going.length) return [];
   const waiting = roster.rows.filter((r) => r.rsvp.effective === 'no_reply');
 
-  const lines = going.map((r) => overviewLine(r, goals));
+  const waves = roster.nextWave.waves;
+  const lines = going.map((r) => overviewLine(r, goals, waves));
   const ready = going.filter((r) => !prerequisites(r).some((p) => !p.ok) && meetsMinimum(r, evaluateGoals(r, goals))).length;
   const header = [
-    `⏰ <t:${roster.nextWave.unix}:F> · 📍 ${roster.zone.name ?? 'zone not set'}`,
+    `⏰ <t:${roster.nextWave.unix}:F> · ⏱️ ${waves} waves (ends <t:${roster.nextWave.unix + waves * 3600}:t>) · 📍 ${roster.zone.name ?? 'zone not set'}`,
     `**${going.length}** going · 🟢 ${ready} meet the minimum`,
-    '-# 🟢 meets the minimum · 🟠 below it on a goal · 🔴 setup missing · after the name: your next best move (→ tier it reaches)',
+    '-# 🟢 meets the minimum · 🟠 below it on a goal · 🔴 setup missing · 📦 mobs to stockpile at your hits (+10–20% flee) · then your next best move (→ tier it reaches)',
     '',
   ];
 
@@ -320,6 +331,11 @@ function memberEmbed(r: RosterRow, roster: Roster, goals: GoalSet) {
         value: [
           `Pet: ${b.bestPet ? `${b.bestPet.species} L${b.bestPet.level}${b.bestPet.evolution ? ` E${b.bestPet.evolution}` : ''}` : '—'} · Potions: ${b.loadout ? (b.preset ? `${b.preset.label} preset` : 'custom') : 'not set'}${b.loadoutSource === 'own' ? '' : b.loadoutSource === 'provisional' ? ' (provisional)' : ' (default)'}`,
           `Hits: ${hits}${b.max2HitLevel && b.canScale && !b.scaleFixed ? ` · 2 hits to Lv ${b.max2HitLevel}` : ''}`,
+          ...(() => {
+            const waves = roster.nextWave?.waves ?? DEFAULT_WAVES;
+            const t = rowMobTarget(r, waves);
+            return t ? [`📦 Stockpile **${t.low.toLocaleString('en-US')}–${t.high.toLocaleString('en-US')}** mobs for ${waves} waves (~${t.kills.toLocaleString('en-US')} kills at your hits + flee buffer)`] : [];
+          })(),
         ].join('\n'),
       },
       {

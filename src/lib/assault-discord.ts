@@ -12,6 +12,8 @@ import {
   isAssaultDay,
   nextAssaultLaunchUnix,
   launchUnixForStep,
+  stepOffsetFromLaunch,
+  wavesFor,
   GUILD_BY_MEMBER_ROLE,
   type AssaultConfig,
 } from '@/lib/assault-service';
@@ -31,7 +33,7 @@ import { postToChannelRich, editOriginalInteractionResponse } from '@/lib/discor
 import { handleAssaultStatsCommand } from '@/lib/assault-stats-discord';
 import { createAdminClient } from '@/lib/supabase-server';
 import { getZonePlan, getZonePlanById, listZones, shrineInfoFor, applyZoneSelection } from '@/lib/assault-plan';
-import { FIVE_PS, HITS_TO_KILL, GEAR_LINK, POTION_SLOTS, TERRITORY_BOOSTS, EXP_REWARDS, KILL_REWARDS, EXP_SPLIT } from '@/lib/assault-plan-static';
+import { FIVE_PS, hitsTable, guildMobRange, DEFAULT_WAVES, GEAR_LINK, POTION_SLOTS, TERRITORY_BOOSTS, EXP_REWARDS, KILL_REWARDS, EXP_SPLIT } from '@/lib/assault-plan-static';
 import { computeLaunchDate, getChecklistTemplate, buildTimedChecklist, type ChecklistItem } from '@/lib/assault-checklist-service';
 import { COLORS, podium, statFields, linkRow, siteUrl, padR, padL } from '@/lib/assault-embed';
 import { formatGold } from '@/lib/utils';
@@ -422,6 +424,7 @@ async function handleStatus() {
       name: `🟢 ${name}${skip}`,
       value: [
         nextUnix ? `⏰ <t:${nextUnix}:F> (<t:${nextUnix}:R>)` : '⏰ no assault day scheduled',
+        ...(nextUnix ? [`⏱️ ${wavesFor(c, utcDateString(new Date(nextUnix * 1000)))} waves · ends <t:${nextUnix + wavesFor(c, utcDateString(new Date(nextUnix * 1000))) * 3600}:t>`] : []),
         `📍 ${c.zone_name}`,
         `🛐 ${c.shrine_info}`,
       ].join('\n'),
@@ -526,7 +529,7 @@ async function firePingNow(interaction: Interaction, guildId: string, stepKey: s
       return;
     }
     const guildName = await getGuildName(guildId);
-    const launchUnix = launchUnixForStep(config, step.offset_minutes);
+    const launchUnix = launchUnixForStep(config, stepOffsetFromLaunch(step, wavesFor(config, utcDateString())));
     // Same targeting as the scheduler: later pings only reach in + maybe players.
     const msg = await renderStepMessage(config, step, guildName, launchUnix);
     const res = await postToChannelRich(config.announcement_channel_id, { content: msg.content, allowed_mentions: msg.allowed_mentions });
@@ -574,7 +577,8 @@ async function handlePlan(interaction: Interaction, sub: Option) {
     plan.level_min === plan.level_max ? `Lv ${plan.level_min}` : `Lv ${plan.level_min}–${plan.level_max}`;
   const guildName = await getGuildName(guildId);
   const nextUnix = config ? nextAssaultLaunchUnix(config) : null;
-  const targetMobs = config?.target_mob_count ?? '4,000–10,000+';
+  const waves = config ? wavesFor(config, nextUnix ? utcDateString(new Date(nextUnix * 1000)) : '') : DEFAULT_WAVES;
+  const targetMobs = guildMobRange(waves);
 
   const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const daysLine = config?.weekdays && config.weekdays.length > 0
@@ -599,9 +603,9 @@ async function handlePlan(interaction: Interaction, sub: Option) {
 
   const prep = FIVE_PS.map((p, i) => `**${i + 1}. ${p.when}** — ${p.text}`).join('\n').slice(0, 1024);
   const potions = POTION_SLOTS.map((s) => `**${s.slot}:** ${s.examples}`).join('\n').slice(0, 1024);
-  const hitsTable =
-    '```\nHits  Time/Kill  Kills/9h\n' +
-    HITS_TO_KILL.map((h) => `${String(h.hits).padEnd(5)} ${h.time.padEnd(10)} ${h.kills}`).join('\n') +
+  const hitsBlock =
+    `\`\`\`\nHits  Time/Kill  Kills/${waves}h  Stockpile\n` +
+    hitsTable(waves).map((h) => `${String(h.hits).padEnd(5)} ${h.time.padEnd(10)} ${h.kills.toLocaleString('en-US').padEnd(9)} ${h.target.low.toLocaleString('en-US')}–${h.target.high.toLocaleString('en-US')}`).join('\n') +
     '\n```';
 
   const embed = {
@@ -619,10 +623,10 @@ async function handlePlan(interaction: Interaction, sub: Option) {
       { name: '📈 Level', value: levelRange, inline: true },
       { name: '🛐 Shrine', value: shrine.replace('🛐 ', ''), inline: true },
       { name: '💰 Best', value: `${plan.total_gph.toLocaleString()} g/h`, inline: true },
-      { name: `🎯 Kill Priority — target ${targetMobs} mobs (+10–20% flee)`, value: killPriority.slice(0, 1024), inline: false },
+      { name: `🎯 Kill Priority — stockpile ${targetMobs} mobs for ${waves} waves (your own target: /roster)`.slice(0, 256), value: killPriority.slice(0, 1024), inline: false },
       { name: '⚡ Prep Sequence', value: prep, inline: true },
       { name: '🧪 Potions (4 slots)', value: potions, inline: true },
-      { name: '⚔️ Hits-to-Kill (target 2–3)', value: hitsTable.slice(0, 1024), inline: false },
+      { name: '⚔️ Hits-to-Kill (target 2–3) · stockpile = kills +10–20% flee', value: hitsBlock.slice(0, 1024), inline: false },
     ],
     footer: { text: 'Gear tiers & upgrades + full zone details on the website' },
   };

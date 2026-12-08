@@ -13,6 +13,7 @@ import { HUNTING_BOWS, bowBlocker } from '@/lib/combat/hunting-gear';
 import type { GoalSet } from '@/lib/roster-goals';
 import { EligibilityVerdict, GoalsSection, GoalsView, Reminders, TierChip } from '@/components/assault/RosterGoals';
 import { fmtGold } from '@/lib/roster-moves';
+import { DEFAULT_WAVES, mobTarget, playerSecPerKill } from '@/lib/assault-plan-static';
 import { TRACKS, belowMinimum, evaluateGoals, meetsMinimum, prerequisites, reminders } from '@/lib/roster-goals';
 import { GearSection } from '@/components/assault/RosterGear';
 
@@ -303,10 +304,10 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 type DrawerTab = 'goals' | 'battle' | 'hunting';
 
 function Drawer({
-  r, zoneName, isOwner, isStaff, canLeaderEdit, presets, goals, nextWave, onClose, onChanged,
+  r, zoneName, isOwner, isStaff, canLeaderEdit, presets, goals, nextWave, waves, onClose, onChanged,
 }: {
   r: RosterRow; zoneName: string | null; isOwner: boolean; isStaff: boolean; canLeaderEdit: boolean;
-  presets: NonNullable<Payload['presets']>; goals: GoalSet | null; nextWave: number | null; onClose: () => void; onChanged: () => void;
+  presets: NonNullable<Payload['presets']>; goals: GoalSet | null; nextWave: number | null; waves: number; onClose: () => void; onChanged: () => void;
 }) {
   const canEdit = isOwner || isStaff;
   const [busy, setBusy] = useState<string | null>(null);
@@ -476,6 +477,17 @@ function Drawer({
                         ))}
                       </tbody>
                     </table>
+                    {(() => {
+                      const pace = playerSecPerKill(b.enemies.map((e) => e.hits));
+                      if (!pace) return null;
+                      const t = mobTarget(waves, pace);
+                      return (
+                        <p className="text-xs">
+                          📦 Stockpile <strong className="tabular-nums">{t.low.toLocaleString()}–{t.high.toLocaleString()}</strong> mobs for {waves} waves
+                          <span className="text-muted-foreground"> · ~{t.kills.toLocaleString()} kills at {pace.toFixed(2)}s/kill (your 6 fastest mobs here) + 10–20% for flees</span>
+                        </p>
+                      );
+                    })()}
                     <p className="text-[11px] text-muted-foreground">
                       Right column: attack power still needed for 2 hits, then for 2 hits with the mob scaled to Lv 100 (same accuracy, crit and slayer).
                     </p>
@@ -1131,6 +1143,7 @@ export default function AssaultRosterPage() {
           presets={data.presets ?? []}
           goals={roster.zone.isTracked ? data.goals : null}
           nextWave={roster.nextWave?.unix ?? null}
+          waves={roster.nextWave?.waves ?? DEFAULT_WAVES}
           onClose={() => setOpen(null)}
           onChanged={() => load(data.guild.id, zoneId)}
         />

@@ -1,15 +1,70 @@
+/**
+ * Assault length + kill pace (user rule 2026-12-08): an assault is 1-hour waves, 9 by default,
+ * up to 13. Kills = wave seconds / time per kill (from hits to kill), so the mob target isn't a
+ * fixed number: it follows the wave count and each player's hits. Stockpile +10–20% for flees.
+ */
+export const DEFAULT_WAVES = 9;
+export const MAX_WAVES = 13;
+export const FLEE_BUFFER = [0.1, 0.2] as const;
+
+/** Seconds per kill by hits to kill (measured). Past 5 hits: +1.05s per extra hit. */
+const SECONDS_PER_KILL: Record<number, number> = { 2: 3.0, 3: 4.53, 4: 6.18, 5: 7.23 };
+export function secondsPerKill(hits: number): number {
+  const h = Math.max(2, Math.round(hits));
+  return SECONDS_PER_KILL[h] ?? SECONDS_PER_KILL[5] + (h - 5) * 1.05;
+}
+
+export const clampWaves = (n: unknown): number => {
+  const v = Math.round(Number(n));
+  return Number.isFinite(v) && v >= 1 ? Math.min(MAX_WAVES, v) : DEFAULT_WAVES;
+};
+
+/** Kills one player can make over `waves` hours at a given time per kill. */
+export const killsIn = (waves: number, secPerKill: number) => Math.floor((waves * 3600) / secPerKill);
+
+export interface MobTarget { kills: number; low: number; high: number }
+/** Mobs to stockpile: expected kills +10–20% flee buffer. */
+export function mobTarget(waves: number, secPerKill: number): MobTarget {
+  const kills = killsIn(waves, secPerKill);
+  return { kills, low: Math.ceil(kills * (1 + FLEE_BUFFER[0])), high: Math.ceil(kills * (1 + FLEE_BUFFER[1])) };
+}
+
+/**
+ * A player's pace: they pick up to 6 mobs with the fewest hits, so average the time per kill
+ * over their 6 fastest mobs here. Null when their hits aren't known (no gear on /combat).
+ */
+export function playerSecPerKill(enemyHits: (number | null | undefined)[]): number | null {
+  const hs = enemyHits.filter((h): h is number => h != null && h < 99).sort((a, b) => a - b).slice(0, 6);
+  if (!hs.length) return null;
+  return hs.reduce((t, h) => t + secondsPerKill(h), 0) / hs.length;
+}
+
+/** "11.9k" / "950" */
+export const shortCount = (n: number) => (n >= 1000 ? `${(Math.round(n / 100) / 10).toLocaleString('en-US')}k` : String(n));
+/** "11.9k–13k" */
+export const formatMobTarget = (t: MobTarget) => `${shortCount(t.low)}–${shortCount(t.high)}`;
+
 export interface HitsRow {
   hits: number;
   time: string;
-  kills: string;
+  /** Kills over the given number of waves (default 9). */
+  kills: number;
+  target: MobTarget;
 }
 
-export const HITS_TO_KILL: HitsRow[] = [
-  { hits: 2, time: '3.00s', kills: '10,800' },
-  { hits: 3, time: '4.53s', kills: '7,152' },
-  { hits: 4, time: '6.18s', kills: '5,243' },
-  { hits: 5, time: '7.23s', kills: '4,481' },
-];
+export function hitsTable(waves: number = DEFAULT_WAVES): HitsRow[] {
+  return [2, 3, 4, 5].map((hits) => ({
+    hits,
+    time: `${secondsPerKill(hits).toFixed(2)}s`,
+    kills: killsIn(waves, secondsPerKill(hits)),
+    target: mobTarget(waves, secondsPerKill(hits)),
+  }));
+}
+
+/** Guild-wide range for texts without a specific player: a 3-hit player up to a 2-hit one. */
+export function guildMobRange(waves: number): string {
+  return `${shortCount(mobTarget(waves, secondsPerKill(3)).low)}–${shortCount(mobTarget(waves, secondsPerKill(2)).high)}`;
+}
 
 export interface PrepStep {
   when: string;
@@ -17,7 +72,7 @@ export interface PrepStep {
 }
 
 export const FIVE_PS: PrepStep[] = [
-  { when: '-120m', text: 'Pool live, hunt final mobs (4k–10k+)' },
+  { when: '-120m', text: 'Pool live, hunt final mobs (your own target is on your roster card)' },
   { when: '-30m', text: 'Wrap hunting, clear inventory, pack food, check stance' },
   { when: '-10m', text: 'Combat gear, battle pet patted, perks active, shrine active, XP pots staged. Do NOT drink POTG yet.' },
   { when: '-5m', text: 'Wraithbane OR Strike Essence (not both, same effect) + combat stat pot (Thunderfury / Bladeburst). POTG in hand.' },

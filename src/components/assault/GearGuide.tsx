@@ -135,7 +135,7 @@ export function GearGuide({ zone, onZoneResolved }: { zone: string | null; onZon
                 )}
               </Step>
               <Step n={3} icon={<Shield className="h-4 w-4 text-primary" />} title={<>Protection to ≤ 100 damage per hit <span className="text-xs font-normal text-muted-foreground">secondary</span></>}>
-                <strong className="text-foreground">{num(b.thresholds.protection)} Prot</strong> vs Lv {b.thresholds.maxLevel}. Less damage taken = fewer food breaks over a 9h window.
+                <strong className="text-foreground">{num(b.thresholds.protection)} Prot</strong> vs Lv {b.thresholds.maxLevel}. Less damage taken = fewer food breaks over a full assault.
                 {c && !c.protectionReachable && (
                   <span className="block text-amber-500 mt-0.5">Long-term goal here: needs upgraded armor, not a tier-1 buy.</span>
                 )}

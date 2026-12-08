@@ -23,6 +23,7 @@ import { battleTier, mergeGoals, type GoalSet } from '@/lib/roster-goals';
 import { bowOptions, computeMoves, huntEggOptions, priceBattleOptions, stableAtL100, type BowOption, type BattleSpeciesOption, type EggOption, type Move } from '@/lib/roster-moves';
 import { hasMarketAccess } from '@/lib/combat/class-talents';
 import { effectiveRsvp, nextWaveUnix, rsvpsForWave, type EffectiveRsvp, type RsvpStatus } from '@/lib/assault-rsvp';
+import { wavesFor, type AssaultConfig } from '@/lib/assault-service';
 import { GEAR_SLOTS, equipGear, selectionSlotsFor } from '@/lib/combat/character-stats';
 import { withPotions } from '@/app/combat/potion-slots';
 import type { PotionRow } from '@/app/combat/types';
@@ -234,7 +235,8 @@ export interface Roster {
   guild: { id: string; name: string; nickname: string | null };
   zone: { id: number | null; name: string | null; enemyCount: number; isTracked: boolean };
   /** Next scheduled wave and who's coming. */
-  nextWave: { unix: number; counts: Record<EffectiveRsvp, number> } | null;
+  /** waves = planned 1-hour waves for it (guild default or that date's override). */
+  nextWave: { unix: number; waves: number; counts: Record<EffectiveRsvp, number> } | null;
   /** Assault locations to switch between (ids 1–10). */
   zones: { id: number; name: string; minLevel: number; maxLevel: number }[];
   trackedZoneId: number | null;
@@ -914,7 +916,8 @@ export async function buildRoster(
   const [{ data: guild }, { data: snaps }, { data: config }, { data: goalRow }, catalog] = await Promise.all([
     supabase.from('guilds').select('id, name, nickname, is_assault').eq('id', guildId).maybeSingle(),
     supabase.from('assault_roster').select('*').eq('guild_id', guildId),
-    supabase.from('assault_configs').select('tracked_zone_id, zone_name').eq('guild_id', guildId).maybeSingle(),
+    // '*': wave_count / wave_overrides only exist after the assault-length migration.
+    supabase.from('assault_configs').select('*').eq('guild_id', guildId).maybeSingle(),
     supabase.from('assault_roster_goals').select('goals').eq('guild_id', guildId).maybeSingle(),
     loadRowCatalog(supabase),
   ]);
@@ -946,6 +949,7 @@ export async function buildRoster(
     nextWave: waveUnix
       ? {
           unix: waveUnix,
+          waves: wavesFor(config as AssaultConfig | null, new Date(waveUnix * 1000).toISOString().slice(0, 10)),
           counts: out.reduce(
             (c, r) => ({ ...c, [r.rsvp.effective]: (c[r.rsvp.effective] ?? 0) + 1 }),
             { in: 0, maybe: 0, out: 0, no_reply: 0, none: 0 } as Record<EffectiveRsvp, number>

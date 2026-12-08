@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/supabase-server';
 import type { EnemyEntry } from '@/lib/assault-template';
+import { clampWaves, DEFAULT_WAVES } from '@/lib/assault-plan-static';
 
 export interface AssaultConfig {
   id: string;
@@ -22,8 +23,29 @@ export interface AssaultConfig {
   weekdays: number[] | null;
   season_start: string | null;
   season_end: string | null;
+  /** 1-hour waves per assault (default 9, max 13). Missing before the assault-length migration. */
+  wave_count?: number | null;
+  /** Per-date wave count overrides: { "YYYY-MM-DD": n } keyed by launch date (UTC). */
+  wave_overrides?: Record<string, number> | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Waves planned for the assault launching on `launchDate` (YYYY-MM-DD, UTC): date override, else the guild default. */
+export function wavesFor(
+  config: Pick<AssaultConfig, 'wave_count' | 'wave_overrides'> | null | undefined,
+  launchDate: string,
+): number {
+  const o = config?.wave_overrides?.[launchDate];
+  return clampWaves(o ?? config?.wave_count ?? DEFAULT_WAVES);
+}
+
+/** Minutes from launch to a step's fire time: end-anchored steps sit after the planned waves. */
+export function stepOffsetFromLaunch(
+  step: Pick<AssaultPingStep, 'offset_minutes' | 'anchor'>,
+  waves: number,
+): number {
+  return step.anchor === 'end' ? waves * 60 + step.offset_minutes : step.offset_minutes;
 }
 
 export const DISCORD_ROLES = {
@@ -83,6 +105,8 @@ export interface AssaultPingStep {
   step_key: string;
   label: string;
   offset_minutes: number;
+  /** 'launch' (default): offset from launch. 'end': offset from the assault's end (launch + waves). */
+  anchor?: 'launch' | 'end' | null;
   enabled: boolean;
   mention_roles: string[];
   message_template: string;
