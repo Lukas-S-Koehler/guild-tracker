@@ -836,6 +836,17 @@ async function processBump(interaction: BumpInteraction) {
 
     const displayUsername = getDisplayName(interaction) ?? user.username;
 
+    // Streak only advances on the user's first bump of the UTC day; later bumps
+    // that day keep the same streak value and must not re-trigger the brag.
+    const startOfUtcDay = new Date(now);
+    startOfUtcDay.setUTCHours(0, 0, 0, 0);
+    const { count: bumpsTodayBefore } = await supabase
+      .from('bumps')
+      .select('id', { count: 'exact', head: true })
+      .eq('discord_id', user.id)
+      .gte('bumped_at', startOfUtcDay.toISOString());
+    const firstBumpToday = (bumpsTodayBefore ?? 0) === 0;
+
     await insertBump(supabase, {
       discord_id: user.id,
       discord_username: displayUsername,
@@ -879,7 +890,7 @@ async function processBump(interaction: BumpInteraction) {
     // Public milestone / streak brags — only big ones, posted to brag channel.
     const BRAG_CHANNEL_ID = '1444751853500760146';
     const bigBumpMilestone = total > 0 && total % 100 === 0;
-    const bigStreakMilestone = streak > 0 && streak % 30 === 0;
+    const bigStreakMilestone = firstBumpToday && streak > 0 && streak % 30 === 0;
     if (bigBumpMilestone) {
       await postToChannel(
         BRAG_CHANNEL_ID,
