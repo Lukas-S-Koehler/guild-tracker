@@ -153,7 +153,23 @@ export interface MeSummary {
   character_streaks: { member_id: string; ign: string; current: number; best: number }[];
   heatmap: { date: string; level: 0 | 1 | 2 | 3 }[];
   feed: FeedItem[];
-  journey: { member_id: string; ign: string; guild_id: string; name: string; from: string; to: string; days_logged: number; current: boolean }[];
+  /**
+   * One entry per stint in a guild (a character can rejoin, so a guild can appear twice).
+   * Built from the stored JOINED_GUILD / LEFT_GUILD / KICKED events, which are never
+   * overwritten; daily logs only fill in time from before event tracking began.
+   */
+  journey: {
+    member_id: string;
+    ign: string;
+    guild_id: string;
+    name: string;
+    from: string;
+    to: string;
+    days_logged: number;
+    current: boolean;
+    /** How the stint ended. null = still there, or the end was not recorded. */
+    ended: 'left' | 'kicked' | 'moved' | null;
+  }[];
   characters: CharacterCard[];
   warnings: {
     id: string;
@@ -200,6 +216,110 @@ async function fetchLogs(supabase: SupabaseClient, memberIds: string[]): Promise
     if (data.length < page) break;
   }
   return out;
+}
+
+interface MembershipEvent {
+  guild_id: string;
+  type: 'JOINED_GUILD' | 'LEFT_GUILD' | 'KICKED';
+  character_hashed_id: string | null;
+  character_name: string | null;
+  created_at: string;
+}
+
+/** Join/leave/kick events for these characters, matched by hashed id (or by name when it is missing). */
+async function fetchMembershipEvents(supabase: SupabaseClient, chars: AccountCharacter[]): Promise<MembershipEvent[]> {
+  const types = ['JOINED_GUILD', 'LEFT_GUILD', 'KICKED'];
+  const cols = 'guild_id, type, character_hashed_id, character_name, created_at';
+  const hashes = chars.map((c) => c.hashed_id).filter((h): h is string => !!h);
+  const names = chars.map((c) => c.ign);
+  const [byHash, byName] = await Promise.all([
+    hashes.length
+      ? supabase.from('guild_activity_events').select(cols).in('type', types).in('character_hashed_id', hashes).limit(2000)
+      : { data: [] },
+    supabase.from('guild_activity_events').select(cols).in('type', types).in('character_name', names).limit(2000),
+  ]);
+  const seen = new Set<string>();
+  const out: MembershipEvent[] = [];
+  for (const e of [...(byHash.data ?? []), ...(byName.data ?? [])] as MembershipEvent[]) {
+    const k = `${e.guild_id}|${e.type}|${e.created_at}|${e.character_hashed_id ?? e.character_name}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(e);
+  }
+  return out.sort((a, b) => a.created_at.localeCompare(b.created_at));
+}
+
+/**
+ * Stints per character: a JOINED_GUILD opens one, LEFT_GUILD / KICKED (or joining another
+ * guild) closes it. Logged days outside every stint (before events were tracked) become
+ * their own entry, so older history stays visible.
+ */
+function buildJourney(
+  chars: AccountCharacter[],
+  logs: LogRow[],
+  events: MembershipEvent[],
+  h: { inGuild: (c: AccountCharacter) => string | null; firstSeen: (id: string) => string | null; guildName: (gid: string) => string; today: string }
+): MeSummary['journey'] {
+  type Stint = { guild_id: string; from: string; to: string | null; ended: MeSummary['journey'][number]['ended'] };
+  const out: MeSummary['journey'] = [];
+  for (const c of chars) {
+    const own = events.filter((e) =>
+      c.hashed_id && e.character_hashed_id ? e.character_hashed_id === c.hashed_id : e.character_name?.toLowerCase() === c.ign.toLowerCase()
+    );
+    const myLogs = logs.filter((l) => l.member_id === c.member_id && l.guild_id);
+    const logDays = (gid: string) => myLogs.filter((l) => l.guild_id === gid).map((l) => l.log_date).sort();
+    const stints: Stint[] = [];
+    let open: Stint | null = null;
+    for (const e of own) {
+      const day = gameDayOf(new Date(e.created_at));
+      if (e.type === 'JOINED_GUILD') {
+        if (open && open.guild_id !== e.guild_id) Object.assign(open, { to: day, ended: 'moved' });
+        if (!open || open.to !== null) stints.push((open = { guild_id: e.guild_id, from: day, to: null, ended: null }));
+        continue;
+      }
+      const ended = e.type === 'KICKED' ? 'kicked' : 'left';
+      if (open && open.to === null && open.guild_id === e.guild_id) Object.assign(open, { to: day, ended });
+      else {
+        // Joined before event tracking started: start from the first logged day there.
+        const before = logDays(e.guild_id).filter((d) => d <= day);
+        stints.push({ guild_id: e.guild_id, from: before[0] ?? h.firstSeen(c.member_id) ?? day, to: day, ended });
+      }
+    }
+
+    // members.guild_id can lag behind a kick/leave; the latest event wins.
+    const lastHere = own.filter((e) => e.guild_id === h.inGuild(c)).pop();
+    const cur = lastHere && lastHere.type !== 'JOINED_GUILD' ? null : h.inGuild(c);
+    const inside = (gid: string, d: string) => stints.some((s) => s.guild_id === gid && s.from <= d && (s.to === null || d <= s.to));
+    // Logged time outside any stint, one entry per guild.
+    const extra = new Map<string, string[]>();
+    for (const l of myLogs) {
+      if (inside(l.guild_id!, l.log_date)) continue;
+      extra.set(l.guild_id!, [...(extra.get(l.guild_id!) ?? []), l.log_date]);
+    }
+    extra.forEach((days, gid) => {
+      days.sort();
+      stints.push({ guild_id: gid, from: days[0], to: gid === cur ? null : days[days.length - 1], ended: null });
+    });
+    if (cur && !stints.some((s) => s.guild_id === cur && s.to === null))
+      stints.push({ guild_id: cur, from: h.firstSeen(c.member_id) ?? h.today, to: null, ended: null });
+
+    for (const s of stints) {
+      const current = s.to === null && s.guild_id === cur;
+      const to = s.to ?? (current ? h.today : logDays(s.guild_id).pop() ?? s.from);
+      out.push({
+        member_id: c.member_id,
+        ign: c.ign,
+        guild_id: s.guild_id,
+        name: h.guildName(s.guild_id),
+        from: s.from,
+        to,
+        days_logged: myLogs.filter((l) => l.guild_id === s.guild_id && l.log_date >= s.from && l.log_date <= to).length,
+        current,
+        ended: s.ended,
+      });
+    }
+  }
+  return out.sort((a, b) => a.ign.localeCompare(b.ign) || a.from.localeCompare(b.from));
 }
 
 const gross = (l: LogRow, depositsOnly = false) =>
@@ -492,35 +612,12 @@ export async function buildSummaryFor(
   }
 
   // ---- Guild journey per character in scope (member_guild_history is not maintained)
-  const journey: MeSummary['journey'] = [];
-  for (const c of scopeChars) {
-    const per = new Map<string, { from: string; to: string; days: number }>();
-    for (const l of logs) {
-      if (l.member_id !== c.member_id || !l.guild_id) continue;
-      const j = per.get(l.guild_id);
-      if (!j) per.set(l.guild_id, { from: l.log_date, to: l.log_date, days: 1 });
-      else {
-        if (l.log_date < j.from) j.from = l.log_date;
-        if (l.log_date > j.to) j.to = l.log_date;
-        j.days++;
-      }
-    }
-    const cur = inGuild(c);
-    if (cur && !per.has(cur)) per.set(cur, { from: (memberMap.get(c.member_id)?.first_seen as string | null) ?? today, to: today, days: 0 });
-    per.forEach((j, gid) =>
-      journey.push({
-        member_id: c.member_id,
-        ign: c.ign,
-        guild_id: gid,
-        name: guildMap.get(gid)?.name ?? `Guild ${gid}`,
-        from: j.from,
-        to: j.to,
-        days_logged: j.days,
-        current: cur === gid,
-      })
-    );
-  }
-  journey.sort((a, b) => a.ign.localeCompare(b.ign) || a.from.localeCompare(b.from));
+  const journey = buildJourney(scopeChars, logs, await fetchMembershipEvents(supabase, scopeChars), {
+    inGuild,
+    firstSeen: (id) => (memberMap.get(id)?.first_seen as string | null) ?? null,
+    guildName: (gid) => guildMap.get(gid)?.name ?? `Guild ${gid}`,
+    today,
+  });
 
   // ---- Per-character raids + move-up nudge (moving guild is per character, by CL)
   const ladder = guilds
@@ -641,6 +738,8 @@ export async function buildSummaryFor(
   for (const j of journey) {
     if (scope === 'group' && j.guild_id !== scopeGuild) continue;
     feed.push({ at: j.from, kind: 'join', title: `${j.ign} joined ${j.name}`, tone: 'info' });
+    if (j.ended === 'left' || j.ended === 'kicked')
+      feed.push({ at: j.to, kind: 'join', title: `${j.ign} ${j.ended === 'kicked' ? 'was kicked from' : 'left'} ${j.name}`, tone: j.ended === 'kicked' ? 'bad' : 'info' });
   }
   for (const c of contribs) {
     if (!c.run) continue;

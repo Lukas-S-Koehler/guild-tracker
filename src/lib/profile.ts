@@ -7,7 +7,8 @@
  *
  * Built on the /me summary, minus everything private: no warnings, no daily check / kick status,
  * no bank balance, no holiday, no move-up nudge, and the activity feed only keeps guild joins,
- * assault waves and achievement unlocks.
+ * assault waves and achievement unlocks. Kicks (journey + feed) only show to staff
+ * (officer or above) and to the account owner; everyone else just sees the stint end.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getBundleCharacters, type AccountCharacter } from '@/lib/account-service';
@@ -16,6 +17,7 @@ import { buildSummaryFor, type MeSummary } from '@/lib/me-summary';
 import { accountProgress, type AccountAchievements } from '@/lib/achievement-eval';
 import { TIERS } from '@/lib/achievements';
 import { receivedKudos, type ReceivedKudos } from '@/lib/kudos';
+import { RANK, rankOfUser } from '@/lib/role-hierarchy';
 
 export interface ProfileAccount {
   characters: AccountCharacter[];
@@ -92,11 +94,13 @@ export async function buildProfile(
 ): Promise<Profile> {
   const { characters, userId } = account;
   const ids = characters.map((c) => c.member_id);
-  const [s, achievements, kudos] = await Promise.all([
+  const [s, achievements, kudos, viewerRank] = await Promise.all([
     buildSummaryFor(characters, {}, supabase),
     accountProgress(supabase, ids, userId),
     receivedKudos(supabase, ids, 8).catch(() => ({ total: 0, this_week: 0, givers: 0, recent: [] })),
+    viewerId ? rankOfUser(supabase, viewerId).catch(() => RANK.MEMBER) : RANK.MEMBER,
   ]);
+  const seesKicks = viewerRank >= RANK.OFFICER || (!!userId && userId === viewerId);
 
   const toChar = (c: MeSummary['characters'][number]): ProfileCharacter => ({
     member_id: c.member_id,
@@ -115,6 +119,8 @@ export async function buildProfile(
 
   const feed: Profile['feed'] = s.feed
     .filter((f) => f.kind === 'join' || f.kind === 'assault')
+    // The only 'bad' join-kind items are kicks.
+    .filter((f) => seesKicks || !(f.kind === 'join' && f.tone === 'bad'))
     .map((f) => ({ at: f.at, kind: f.kind as 'join' | 'assault', title: f.title, detail: f.detail, tone: 'info' as const }));
   for (const a of achievements.achievements) {
     if (!a.unlocked_at) continue;
@@ -132,7 +138,7 @@ export async function buildProfile(
     streak: s.streak,
     character_streaks: s.character_streaks,
     heatmap: s.heatmap,
-    journey: s.journey,
+    journey: seesKicks ? s.journey : s.journey.map((j) => (j.ended === 'kicked' ? { ...j, ended: null } : j)),
     feed: feed.slice(0, 20),
     // Locked hidden achievements are already masked by accountProgress.
     achievements: { claimed: true, ...achievements },

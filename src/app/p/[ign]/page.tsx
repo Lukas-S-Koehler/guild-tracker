@@ -251,11 +251,13 @@ export default function ProfilePage() {
               ) : (
                 <ol className="relative border-l border-border ml-1.5 space-y-3">
                   {data.journey.map((j) => (
-                    <li key={`${j.member_id}-${j.guild_id}`} className="pl-4">
+                    <li key={`${j.member_id}-${j.guild_id}-${j.from}`} className="pl-4">
                       <span className={`absolute -left-[5px] mt-1.5 h-2.5 w-2.5 rounded-full ${j.current ? 'bg-sky-400' : 'bg-muted-foreground/50'}`} />
                       <div className="text-sm font-medium">
                         {characters.length > 1 && <span className="text-muted-foreground font-normal">{j.ign} · </span>}
                         {j.name} {j.current && <Badge variant="outline" className="ml-1 text-[10px] py-0">Current</Badge>}
+                        {j.ended === 'kicked' && <Badge variant="outline" className="ml-1 text-[10px] py-0 border-red-500/40 text-red-400">Kicked</Badge>}
+                        {j.ended === 'left' && <Badge variant="outline" className="ml-1 text-[10px] py-0">Left</Badge>}
                       </div>
                       <div className="text-xs text-muted-foreground">
                         {prettyDate(j.from)} – {j.current ? 'now' : prettyDate(j.to)} · {fmt(j.days_logged)} days logged
