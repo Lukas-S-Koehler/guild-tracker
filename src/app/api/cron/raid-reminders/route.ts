@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
     if (!due) continue;
 
     const prefix = r.role_ping_id ? `<@&${r.role_ping_id}> ` : '';
-    const note = local && (!r.timezone || r.timezone === RAID_TZ) ? pingDstNote(local, days, nowMs) : null;
+    const note = local && (!r.timezone || r.timezone === RAID_TZ) ? pingDstNote(local, nowMs) : null;
     const payload: Record<string, unknown> = {
       content: `${prefix}${r.message}${note ? `\n${note}` : ''}`,
       allowed_mentions: r.role_ping_id ? { parse: [], roles: [r.role_ping_id] } : { parse: [] },

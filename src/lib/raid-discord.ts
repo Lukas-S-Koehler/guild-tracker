@@ -3,8 +3,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { COLORS } from '@/lib/assault-embed';
 import { getLiveRow, publishLive, type LivePayload } from '@/lib/discord-live';
 import {
-  RAID_TZ, RAID_TZ_NAME, raidTz, DST_NOTICE_DAYS, DST_AFTER_DAYS,
-  nextOccurrence, nextClockChange, lastClockChange, utcHHMMFor, reminderLocal, addDays,
+  RAID_TZ, RAID_TZ_NAME, raidTz, DST_NOTICE_DAYS,
+  nextOccurrence, nextClockChange, lastClockChange, utcHHMMFor, reminderLocal, addDays, zonedNow,
   changeName, shiftPhrase, dts, type ClockChange,
 } from '@/lib/raid-time';
 
@@ -20,12 +20,6 @@ export const CURSED_DREAMERS_ID = '576';
 export function upcomingChange(now = Date.now(), days = DST_NOTICE_DAYS): ClockChange | null {
   const c = nextClockChange(now);
   return c && c.at - now <= days * 86_400_000 ? c : null;
-}
-
-/** Clock change that happened within the last `days`, else null. */
-export function recentChange(now = Date.now(), days = DST_AFTER_DAYS): ClockChange | null {
-  const c = lastClockChange(now, RAID_TZ, days + 1);
-  return c && now - c.at <= days * 86_400_000 ? c : null;
 }
 
 /** First occurrence of a raid-clock time after a clock change (Discord shows it in each reader's local time). */
@@ -85,18 +79,14 @@ export function handleRaidCommand() {
 }
 
 /**
- * Small note appended to a raid reminder ping around a clock change, so nobody is surprised
- * when the ping shows up an hour off. `et` = the reminder's CET/CEST time, `days` = its weekdays on that clock.
+ * Note appended to raid reminder pings on the day of a clock change only (raid-clock date),
+ * so nobody is surprised when the ping shows up an hour off. `et` = the reminder's CET/CEST time.
  */
-export function pingDstNote(et: string, days: number[] | null, now = Date.now()): string | null {
-  const soon = upcomingChange(now);
-  if (soon) {
-    const next = nextOccurrence(et, { from: soon.at, days });
-    return `-# ⏰ ${changeName(soon)} ${dts(soon.at, 'D')}: this ping stays at ${et} ${raidTz(now)}, so from then it comes at ${dts(next)} your time (${shiftPhrase(soon)} in UTC).`;
-  }
-  const past = recentChange(now);
-  if (past) return `-# ⏰ ${changeName(past).replace('starts', 'started').replace('ends', 'ended')} ${dts(past.at, 'D')}: raid pings follow ${RAID_TZ_NAME} and moved ${shiftPhrase(past)} in UTC.`;
-  return null;
+export function pingDstNote(et: string, now = Date.now()): string | null {
+  const c = lastClockChange(now, RAID_TZ, 2);
+  if (!c || zonedNow(now).date !== c.date) return null;
+  const what = c.springForward ? 'EU summer time started' : 'EU summer time ended';
+  return `-# ⏰ ${what} today: raids stay at ${et} ${raidTz(now)}, but moved ${shiftPhrase(c)} in UTC. If your clock didn't change, your raid time did.`;
 }
 
 // ─── Leadership heads-up (live message 'raid-dst-notice') ────────────────────
@@ -130,7 +120,7 @@ export async function buildDstNotice(supabase: SupabaseClient, now = Date.now())
     rows.length ? '**Raid pings** (shift on their own):' : '**Raid pings:** none set up.',
     ...rows.map((r) => `• ${r.name}: ${r.et} ${tz}, ${utcLine(r.et)}`),
     '',
-    '✅ Nothing to change: pings, `/raid` and the #raid-pings schedule switch automatically. Members see a heads-up on raid pings and in the schedule the week before.',
+    '✅ Nothing to change: pings, `/raid` and the #raid-pings schedule switch automatically. Members see it in the #raid-pings schedule and `/raid` the week before, and a note on raid pings on the day itself.',
     c.springForward
       ? `-# The US changed clocks earlier (second Sunday of March), so US players have seen raids 1 hour late since then; this puts them back. Countries without daylight saving see raids ${shiftPhrase(c)} from now on. Worth a mention in guild chat.`
       : `-# The US changes clocks a week later (first Sunday of November), so US players see raids ${shiftPhrase(c)} on their clock until then. Countries without daylight saving keep the shift. Worth a mention in guild chat.`,

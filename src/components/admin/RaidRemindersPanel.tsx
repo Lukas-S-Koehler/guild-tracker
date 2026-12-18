@@ -52,7 +52,7 @@ function DstBanner({ reminders }: { reminders: RaidReminder[] }) {
           </div>
           <div className="text-xs text-muted-foreground">
             Raids and pings stay at the same {RAID_TZ_NAME} time, so in UTC they move <b>{shiftPhrase(c)}</b>.
-            Nothing to change here: the switch is automatic. Players see a heads-up on raid pings, in <code>/raid</code> and in the #raid-pings schedule from {DST_NOTICE_DAYS} days before,
+            Nothing to change here: the switch is automatic. Players see a heads-up in <code>/raid</code> and the #raid-pings schedule from {DST_NOTICE_DAYS} days before, raid pings carry a note on the day itself,
             and leadership gets a Discord post (Discord → Live messages → <i>Raid clock change heads-up</i>, bind it to #leadership-chat).
           </div>
         </div>

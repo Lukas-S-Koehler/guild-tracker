@@ -11,10 +11,8 @@ export const RAID_TZ = 'Europe/Berlin';
 export const raidTz = (at = Date.now()) => (tzOffsetMin(at, RAID_TZ) > 60 ? 'CEST' : 'CET');
 /** Season-neutral label for texts about the rule itself. */
 export const RAID_TZ_NAME = 'CET/CEST';
-/** How many days before a clock change the heads-ups start (schedule embed, pings, leadership post). */
+/** How many days before a clock change the heads-ups start (schedule embed, /raid, leadership post). Pings only note it on the day. */
 export const DST_NOTICE_DAYS = 7;
-/** How many days after a clock change pings keep a "moved" note. */
-export const DST_AFTER_DAYS = 3;
 
 const DAY = 86_400_000;
 
