@@ -388,10 +388,10 @@ function CharacterPicker({ chars, selected, onSelect }: { chars: AccountCharacte
 
 /* ─────────────────────────── workbench ─────────────────────────── */
 
-/** Enemy scaling: members CL 80+ can scale mobs up to their combat level; CL 100+ up to 150. */
+/** Enemy scaling: members CL 80+ can scale mobs up to their combat level; CL 100+ up to 200. */
 function scalingRange(combatLevel: number): { allowed: boolean; max: number } {
   if (combatLevel < 80) return { allowed: false, max: 0 };
-  return { allowed: true, max: combatLevel >= 100 ? 150 : combatLevel };
+  return { allowed: true, max: combatLevel >= 100 ? 200 : combatLevel };
 }
 
 function Workbench({
@@ -1745,7 +1745,7 @@ type Resolver = (e: Enemy) => { level: number; hp: number; slayerPct: number };
 
 /**
  * Enemy scaling: CL < 80 none; CL 80–99 a single toggle to your own CL;
- * CL 100+ any level 100–150 (milestones, ±10, slider).
+ * CL 100+ any level 100–200 (milestones, ±10, slider).
  */
 function ScalingControl({
   scale,
@@ -1779,7 +1779,7 @@ function ScalingControl({
     );
   }
   const MIN = 100;
-  const MAX = 150;
+  const MAX = 200;
   const v = value != null ? Math.min(MAX, Math.max(MIN, value)) : null;
   const set = (n: number) => onChange(Math.min(MAX, Math.max(MIN, n)));
   const step = 'h-7 w-8 rounded border text-xs hover:bg-muted disabled:opacity-30';
@@ -1793,7 +1793,7 @@ function ScalingControl({
       </div>
       <div className="flex items-center gap-1">
         <Toggle on={v == null} onClick={() => onChange(null)}>Off</Toggle>
-        {[100, 120, 150].map((m) => (
+        {[100, 150, 200].map((m) => (
           <Toggle key={m} on={v === m} onClick={() => set(m)}>{m}</Toggle>
         ))}
         <span className="ml-auto flex gap-1">

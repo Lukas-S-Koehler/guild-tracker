@@ -78,7 +78,7 @@ function scaleValue(level: number, minL: number, maxL: number, minV: number, max
   return Math.floor(minV + (maxV - minV) * Math.pow(u, curve));
 }
 
-/** Estimated HP. Used for scaled enemies (Lv 100–150) or when no API HP is known. */
+/** Estimated HP. Used for scaled enemies (Lv 100–200; past 150 linear extrapolation) or when no API HP is known. */
 export function estimateHP(creature: string, L: number): number {
   if (L < 100) return Math.max(1, scaleValue(L, 1, 100, 23, 830));
   const mob = HP_TARGETS[creature] ?? HP_TARGETS['Standard Mob'];

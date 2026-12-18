@@ -125,7 +125,7 @@ export interface PetState {
 export interface TargetState {
   zoneId: number | null;
   enemyId: number | null;
-  /** Enemy scaling (CL 80+, up to your CL; CL 100+ up to 150). null = enemy's own level. */
+  /** Enemy scaling (CL 80+, up to your CL; CL 100+ up to 200). null = enemy's own level. */
   scaledLevel: number | null;
   customHp: number | null;
 }
