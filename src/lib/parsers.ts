@@ -176,3 +176,66 @@ export function parseChallengeData(text: string): Array<{ name: string; quantity
 
   return items;
 }
+
+export interface ParsedGuildQuest {
+  title: string;
+  items: Array<{ name: string; quantity: number }>;
+  guildXp: number | null;
+  marks: number | null;
+  shards: number | null;
+}
+
+/**
+ * Parse the in-game "Pick one quest for your guild" panel. Layout per quest:
+ *   Title
+ *   Item name / quantity   (repeated)
+ *   500 Guild XP
+ *   1 Mark
+ *   522
+ *   Shards
+ * Header/intro lines become empty "quests" and are dropped.
+ */
+export function parseGuildQuests(text: string): ParsedGuildQuest[] {
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  const isNum = (s: string | undefined) => !!s && /^[\d,]+$/.test(s.replace(/\s+/g, ''));
+  const num = (s: string) => parseInt(s.replace(/[^\d]/g, ''), 10);
+
+  const quests: ParsedGuildQuest[] = [];
+  let cur: ParsedGuildQuest | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const next = lines[i + 1];
+
+    // Rewards (checked first: "1 Mark" followed by "522" must not read as an item).
+    const xp = line.match(/^([\d,]+)\s*guild\s*xp$/i);
+    if (xp) { if (cur) cur.guildXp = num(xp[1]); continue; }
+    const mark = line.match(/^([\d,]+)\s*marks?$/i);
+    if (mark) { if (cur) cur.marks = num(mark[1]); continue; }
+    if (isNum(line) && next && /^shards?$/i.test(next)) {
+      if (cur) cur.shards = num(line);
+      i++;
+      continue;
+    }
+    const inlineShards = line.match(/^([\d,]+)\s*shards?$/i);
+    if (inlineShards) { if (cur) cur.shards = num(inlineShards[1]); continue; }
+
+    if (isNum(line)) continue; // stray number
+
+    if (isNum(next)) {
+      // Item name followed by its quantity. Strip timer suffix like "21h".
+      const name = line.replace(/\d+[hHdDmMsS]+$/, '').trim();
+      if (!cur) cur = { title: 'Quest', items: [], guildXp: null, marks: null, shards: null };
+      if (!quests.includes(cur)) quests.push(cur);
+      cur.items.push({ name, quantity: num(next!) });
+      i++;
+      continue;
+    }
+
+    // Text line not followed by a number → new quest title.
+    cur = { title: line, items: [], guildXp: null, marks: null, shards: null };
+    quests.push(cur);
+  }
+
+  return quests.filter(q => q.items.length > 0);
+}

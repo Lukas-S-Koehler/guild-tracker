@@ -17,6 +17,8 @@ import { Label } from '@/components/ui/label';
 import { Loader2, AlertTriangle, Copy, Check, Settings, Upload, ChevronDown, ChevronUp } from 'lucide-react';
 import { formatGold, copyToClipboard } from '@/lib/utils';
 import { useApiClient } from '@/lib/api-client';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import GuildQuestPicker from './GuildQuestPicker';
 
 interface ChallengeItem {
   name: string;
@@ -129,7 +131,7 @@ function ChallengeInputPageContent() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold">📋 Challenge Calculator</h1>
-          <p className="text-muted-foreground">Paste challenge items to calculate cost</p>
+          <p className="text-muted-foreground">Price a challenge, or compare guild quests and pick the cheapest</p>
         </div>
         <div>
           <Button asChild variant="outline" size="sm">
@@ -146,6 +148,17 @@ function ChallengeInputPageContent() {
         </div>
       </div>
 
+      <Tabs defaultValue="challenge" className="space-y-6">
+        <TabsList>
+          <TabsTrigger value="challenge">Challenge</TabsTrigger>
+          <TabsTrigger value="quest">Guild Quest</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="quest">
+          <GuildQuestPicker />
+        </TabsContent>
+
+        <TabsContent value="challenge" className="space-y-6">
       {/* CSV Import Section */}
       <Card className="border-blue-500/50">
         <CardHeader>
@@ -354,6 +367,8 @@ Copper Ore21h`}
           </CardContent>
         </Card>
       )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
