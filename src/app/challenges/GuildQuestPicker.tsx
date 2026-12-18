@@ -19,6 +19,12 @@ interface Quest {
   unpriced: string[];
 }
 
+// Quests come in rarity tiers with different shard payouts, so rank by gold per
+// shard; fall back to raw total when a quest has no shard reward parsed.
+function costPerShard(q: Quest) {
+  return q.shards && q.shards > 0 ? q.total / q.shards : null;
+}
+
 function rewardLine(q: Quest) {
   const parts: string[] = [];
   if (q.guildXp != null) parts.push(`${q.guildXp.toLocaleString()} Guild XP`);
@@ -51,8 +57,12 @@ export default function GuildQuestPicker() {
     }
   };
 
-  // Cheapest among fully priced quests; unpriced items would make a quest look falsely cheap.
-  const ranked = quests ? quests.map((q, idx) => ({ q, idx })).sort((a, b) => a.q.total - b.q.total) : [];
+  // Best value among fully priced quests; unpriced items would make a quest look falsely cheap.
+  const byShard = !!quests?.every(q => costPerShard(q) != null);
+  const metric = (q: Quest) => (byShard ? costPerShard(q)! : q.total);
+  const ranked = quests
+    ? quests.map((q, idx) => ({ q, idx })).sort((a, b) => metric(a.q) - metric(b.q))
+    : [];
   const cheapestIdx = ranked.find(r => r.q.unpriced.length === 0)?.idx ?? null;
 
   const copyQuest = async (q: Quest, idx: number) => {
@@ -60,6 +70,7 @@ export default function GuildQuestPicker() {
       `**${q.title}**\n` +
       q.items.map(i => `${i.name} x${i.quantity.toLocaleString()} - ${formatGold(i.total)}`).join('\n') +
       `\n\n**Total: ${formatGold(q.total)}**` +
+      (costPerShard(q) != null ? ` (${formatGold(Math.round(costPerShard(q)!))}/shard)` : '') +
       (rewardLine(q) ? `\nRewards: ${rewardLine(q)}` : '');
     if (await copyToClipboard(text)) {
       setCopied(idx);
@@ -72,7 +83,7 @@ export default function GuildQuestPicker() {
       <Card>
         <CardHeader>
           <CardTitle>Guild Quest Input</CardTitle>
-          <CardDescription>Paste the whole &quot;Pick one quest&quot; panel. Each quest is priced and the cheapest is highlighted.</CardDescription>
+          <CardDescription>Paste the whole &quot;Pick one quest&quot; panel. Each quest is priced and ranked by gold per shard (rarity tiers pay different shards).</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <Textarea
@@ -110,7 +121,8 @@ Repair the mine lifts
 
       {ranked.map(({ q, idx }) => {
         const best = idx === cheapestIdx;
-        const diff = cheapestIdx != null && !best ? q.total - quests![cheapestIdx].total : 0;
+        const cps = costPerShard(q);
+        const diff = cheapestIdx != null && !best ? metric(q) - metric(quests![cheapestIdx]) : 0;
         return (
           <Card key={idx} className={best ? 'border-green-500 ring-1 ring-green-500/40' : ''}>
             <CardHeader>
@@ -121,15 +133,26 @@ Repair the mine lifts
                     {q.title}
                     {best && (
                       <span className="rounded bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300 px-2 py-0.5 text-xs font-medium">
-                        Cheapest
+                        {byShard ? 'Best gold/shard' : 'Cheapest'}
                       </span>
                     )}
                   </CardTitle>
                   {rewardLine(q) && <CardDescription className="mt-1">{rewardLine(q)}</CardDescription>}
                 </div>
                 <div className="text-right">
-                  <div className="text-xl font-bold">{formatGold(q.total)}</div>
-                  {diff > 0 && <div className="text-xs text-muted-foreground">+{formatGold(diff)} vs cheapest</div>}
+                  {cps != null ? (
+                    <>
+                      <div className="text-xl font-bold">{formatGold(Math.round(cps))}<span className="text-sm font-normal text-muted-foreground"> /shard</span></div>
+                      <div className="text-xs text-muted-foreground">{formatGold(q.total)} total</div>
+                    </>
+                  ) : (
+                    <div className="text-xl font-bold">{formatGold(q.total)}</div>
+                  )}
+                  {diff > 0 && (
+                    <div className="text-xs text-muted-foreground">
+                      +{formatGold(Math.round(diff))}{byShard ? '/shard' : ''} vs best
+                    </div>
+                  )}
                 </div>
               </div>
             </CardHeader>
@@ -158,7 +181,7 @@ Repair the mine lifts
               </div>
               {q.unpriced.length > 0 && (
                 <p className="mt-3 text-xs text-amber-600">
-                  ⚠️ No market price for {q.unpriced.join(', ')} — total is too low, not ranked as cheapest.
+                  ⚠️ No market price for {q.unpriced.join(', ')} — total is too low, not ranked as best.
                 </p>
               )}
               <Button variant="outline" size="sm" className="mt-4" onClick={() => copyQuest(q, idx)}>
