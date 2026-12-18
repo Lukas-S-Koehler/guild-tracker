@@ -7,13 +7,17 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, Trash2, Plus, AlertCircle, Check, Pencil, X } from 'lucide-react';
+import { Loader2, Trash2, Plus, AlertCircle, Check, Pencil, X, Clock } from 'lucide-react';
+import { RAID_TZ_SHORT, DST_NOTICE_DAYS, addDays, changeName, daysUntil, nextClockChange, nextOccurrence, reminderET, shiftPhrase, utcHHMMFor } from '@/lib/raid-time';
 import { useAuth } from '@/contexts/AuthContext';
 
 interface RaidReminder {
   id: string;
   name: string;
   time_utc: string;
+  /** US Eastern wall-clock time; null only before database/raid-reminders-dst.sql ran. */
+  time_local?: string | null;
+  timezone?: string | null;
   discord_channel_id: string;
   message: string;
   role_ping_id: string | null;
@@ -23,47 +27,62 @@ interface RaidReminder {
   updated_at: string;
 }
 
-function pad(n: number) { return String(n).padStart(2, '0'); }
+// Times are US Eastern server time (wall clock). Raids follow US daylight saving, so the
+// ET time never moves and the UTC time shifts 1 h twice a year (the cron converts daily).
+const etOf = (r: RaidReminder) => reminderET(r);
+const yourTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const yourDay = (ms: number) => new Date(ms).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 
-// UTC HH:MM:SS → local HH:MM for display
-function utcToLocalHHMM(utc: string): string {
-  const [h, m] = utc.split(':').map(Number);
-  const d = new Date();
-  d.setUTCHours(h, m, 0, 0);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-// local HH:MM → UTC HH:MM:00 for storage
-function localHHMMToUtc(local: string): string {
-  const [h, m] = local.split(':').map(Number);
-  const d = new Date();
-  d.setHours(h, m, 0, 0);
-  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:00`;
-}
-
-// Day shift between local and UTC at a given local HH:MM.
-// Returns delta d such that UTC_day = (local_day + d + 7) % 7.
-function localToUtcDayDelta(localHHMM: string): number {
-  const [h, m] = localHHMM.split(':').map(Number);
-  const d = new Date();
-  d.setHours(h, m, 0, 0);
-  let raw = d.getUTCDay() - d.getDay();
-  if (raw > 1) raw -= 7;
-  if (raw < -1) raw += 7;
-  return raw;
-}
-
-// Convert selected local days + local time → UTC days (unique, sorted).
-function localDaysToUtc(localDays: number[], localHHMM: string): number[] {
-  const delta = localToUtcDayDelta(localHHMM);
-  return Array.from(new Set(localDays.map(d => ((d + delta) % 7 + 7) % 7))).sort();
-}
-
-// Reverse: UTC days + UTC HH:MM:SS → local days.
-function utcDaysToLocal(utcDays: number[], utcHHMMSS: string): number[] {
-  const localHHMM = utcToLocalHHMM(utcHHMMSS);
-  const delta = localToUtcDayDelta(localHHMM);
-  return Array.from(new Set(utcDays.map(d => ((d - delta) % 7 + 7) % 7))).sort();
+function DstBanner({ reminders }: { reminders: RaidReminder[] }) {
+  const now = Date.now();
+  const c = nextClockChange(now);
+  if (!c) return null;
+  const days = daysUntil(c.at, now);
+  const soon = days <= 30;
+  const before = addDays(c.date, -1);
+  const after = addDays(c.date, 1);
+  const rows = reminders.filter(r => r.enabled).map(r => ({ r, et: etOf(r) })).sort((a, b) => a.et.localeCompare(b.et));
+  return (
+    <div className={`rounded-lg border p-3 text-sm space-y-2 ${soon ? 'border-amber-500/40 bg-amber-500/10' : 'bg-muted/30'}`}>
+      <div className="flex items-start gap-2">
+        <Clock className={`h-4 w-4 mt-0.5 shrink-0 ${soon ? 'text-amber-500' : 'text-muted-foreground'}`} />
+        <div className="space-y-1">
+          <div className="font-medium">
+            {changeName(c)} on {yourDay(c.at)} ({days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`})
+          </div>
+          <div className="text-xs text-muted-foreground">
+            Raids and pings stay at the same {RAID_TZ_SHORT} server time, so in UTC they move <b>{shiftPhrase(c)}</b>.
+            Nothing to change here: the switch is automatic. Players see a heads-up on raid pings, in <code>/raid</code> and in the #raid-pings schedule from {DST_NOTICE_DAYS} days before,
+            and leadership gets a Discord post (Discord → Live messages → <i>Raid clock change heads-up</i>, bind it to #leadership-chat).
+          </div>
+        </div>
+      </div>
+      {soon && rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="text-muted-foreground">
+              <tr className="text-left">
+                <th className="py-1 pr-3 font-medium">Reminder</th>
+                <th className="py-1 pr-3 font-medium">{RAID_TZ_SHORT}</th>
+                <th className="py-1 pr-3 font-medium">UTC before → after</th>
+                <th className="py-1 font-medium">Your time after</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ r, et }) => (
+                <tr key={r.id} className="border-t border-border/50">
+                  <td className="py-1 pr-3">{r.name}</td>
+                  <td className="py-1 pr-3 font-mono">{et}</td>
+                  <td className="py-1 pr-3 font-mono">{utcHHMMFor(et, before)} → {utcHHMMFor(et, after)}</td>
+                  <td className="py-1 font-mono">{yourTime(nextOccurrence(et, { from: c.at }))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
 }
 
 const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -120,11 +139,11 @@ export default function RaidRemindersContent() {
   const startEdit = (r: RaidReminder) => {
     setEditingId(r.id);
     setEditName(r.name);
-    setEditTime(utcToLocalHHMM(r.time_utc));
+    setEditTime(etOf(r));
     setEditChannelId(r.discord_channel_id);
     setEditMessage(r.message);
     setEditRoleId(r.role_ping_id ?? '');
-    setEditDays(r.days_of_week && r.days_of_week.length > 0 ? utcDaysToLocal(r.days_of_week, r.time_utc) : []);
+    setEditDays(r.days_of_week && r.days_of_week.length > 0 ? r.days_of_week : []);
   };
 
   const cancelEdit = () => setEditingId(null);
@@ -142,11 +161,11 @@ export default function RaidRemindersContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: editName,
-          time_utc: localHHMMToUtc(editTime),
+          time_local: editTime,
           discord_channel_id: editChannelId,
           message: editMessage,
           role_ping_id: editRoleId || null,
-          days_of_week: editDays.length === 0 ? null : localDaysToUtc(editDays, editTime),
+          days_of_week: editDays.length === 0 ? null : editDays,
         }),
       });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Save failed');
@@ -170,7 +189,8 @@ export default function RaidRemindersContent() {
     try {
       const res = await fetch('/api/raid-reminders', { cache: 'no-store' });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to load');
-      setReminders(await res.json());
+      const list = (await res.json()) as RaidReminder[];
+      setReminders(list.sort((a, b) => etOf(a).localeCompare(etOf(b))));
     } catch (e) {
       showMsg('error', String(e));
     } finally {
@@ -197,11 +217,11 @@ export default function RaidRemindersContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: formName,
-          time_utc: localHHMMToUtc(formTime),
+          time_local: formTime,
           discord_channel_id: formChannelId,
           message: formMessage,
           role_ping_id: formRoleId || null,
-          days_of_week: formDays.length === 0 ? null : localDaysToUtc(formDays, formTime),
+          days_of_week: formDays.length === 0 ? null : formDays,
         }),
       });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Failed');
@@ -254,7 +274,7 @@ export default function RaidRemindersContent() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-lg font-semibold">Raid Reminders</h2>
-          <p className="text-sm text-muted-foreground">Minute-precise Discord pings via Supabase pg_cron. Times shown/entered in your device local time; stored as UTC.</p>
+          <p className="text-sm text-muted-foreground">Minute-precise Discord pings via Supabase pg_cron. Times are US Eastern server time ({RAID_TZ_SHORT}) and follow US daylight saving automatically.</p>
         </div>
         <Button onClick={() => setShowForm(v => !v)} size="sm">
           <Plus className="h-4 w-4 mr-1" /> {showForm ? 'Cancel' : 'New'}
@@ -268,11 +288,13 @@ export default function RaidRemindersContent() {
         </div>
       )}
 
+      <DstBanner reminders={reminders} />
+
       {showForm && (
         <Card>
           <CardHeader>
             <CardTitle className="text-sm">New reminder</CardTitle>
-            <CardDescription className="text-xs">Time is device-local; converted to UTC on save.</CardDescription>
+            <CardDescription className="text-xs">Time is US Eastern server time ({RAID_TZ_SHORT}), same as the game. The UTC time shifts with daylight saving on its own.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -281,7 +303,7 @@ export default function RaidRemindersContent() {
                 <Input id="rr-name" value={formName} onChange={e => setFormName(e.target.value)} placeholder="Monday raid" />
               </div>
               <div>
-                <Label htmlFor="rr-time">Time (your local)</Label>
+                <Label htmlFor="rr-time">Time ({RAID_TZ_SHORT}, server time)</Label>
                 <Input id="rr-time" type="time" value={formTime} onChange={e => setFormTime(e.target.value)} />
               </div>
               <div>
@@ -294,7 +316,7 @@ export default function RaidRemindersContent() {
               </div>
             </div>
             <div>
-              <Label>Days (your local). Leave empty = every day.</Label>
+              <Label>Days ({RAID_TZ_SHORT}). Leave empty = every day.</Label>
               <DayPicker value={formDays} onChange={setFormDays} />
             </div>
             <div>
@@ -331,7 +353,7 @@ export default function RaidRemindersContent() {
                       <Input id={`edit-name-${r.id}`} value={editName} onChange={e => setEditName(e.target.value)} />
                     </div>
                     <div>
-                      <Label htmlFor={`edit-time-${r.id}`}>Time (your local)</Label>
+                      <Label htmlFor={`edit-time-${r.id}`}>Time ({RAID_TZ_SHORT}, server time)</Label>
                       <Input id={`edit-time-${r.id}`} type="time" value={editTime} onChange={e => setEditTime(e.target.value)} />
                     </div>
                     <div>
@@ -344,7 +366,7 @@ export default function RaidRemindersContent() {
                     </div>
                   </div>
                   <div>
-                    <Label>Days (your local). Leave empty = every day.</Label>
+                    <Label>Days ({RAID_TZ_SHORT}). Leave empty = every day.</Label>
                     <DayPicker value={editDays} onChange={setEditDays} />
                   </div>
                   <div>
@@ -371,13 +393,15 @@ export default function RaidRemindersContent() {
                         : <Badge variant="outline" className="text-xs bg-muted text-muted-foreground">OFF</Badge>}
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5">
-                      <span className="font-mono">{utcToLocalHHMM(r.time_utc)}</span> local
+                      <span className="font-mono font-medium text-foreground">{etOf(r)}</span> {RAID_TZ_SHORT}
                       <span className="mx-1">·</span>
-                      <span className="font-mono">{r.time_utc.slice(0, 5)}</span> UTC
+                      <span className="font-mono">{utcHHMMFor(etOf(r))}</span> UTC today
+                      <span className="mx-1">·</span>
+                      <span className="font-mono">{yourTime(nextOccurrence(etOf(r)))}</span> your time
                       <span className="mx-1">·</span>
                       <span>
                         {r.days_of_week && r.days_of_week.length > 0
-                          ? utcDaysToLocal(r.days_of_week, r.time_utc).map(d => DAY_LABELS[d]).join(' ')
+                          ? r.days_of_week.map(d => DAY_LABELS[d]).join(' ')
                           : 'daily'}
                       </span>
                       <span className="mx-1">·</span>

@@ -12,7 +12,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadGuildDirectory, type DirectoryGuild } from '@/lib/guild-directory';
 import { raidTiers } from '@/lib/guild-fit';
 import { raidCls, req, raidLines } from '@/lib/discord-posts';
-import { buildRaidEmbed, CURSED_DREAMERS_ID } from '@/lib/raid-discord';
+import { buildRaidEmbed, buildDstNotice, CURSED_DREAMERS_ID, RAID_DST_NOTICE_KEY } from '@/lib/raid-discord';
 import { GUIDE_SITE_URL } from '@/lib/game-guide';
 import { ASSAULT_ENTRY_GUILD_ID, ASSAULT_TOP_GUILD_ID, ASSAULT_TOP_MIN_CL } from '@/lib/raids';
 import { RECAP_PREFIX, assaultRecapKey, recapPayloadsFor } from '@/lib/assault-recap';
@@ -35,6 +35,7 @@ export const CHANNELS = {
   suggestions: '1444809324697223309',
   giveaway: '1444813206592950477',
   pingRoles: '1444752252899299618',
+  leadershipChat: '1444751853500760146',
 } as const;
 
 export const HALL_OF_FAME_KEY = 'hall-of-fame';
@@ -47,7 +48,7 @@ export interface LiveDef {
   channel: string | null;
   mode: LiveMode;
   pin?: boolean;
-  source: 'build' | 'auto-warn' | 'guild-hall' | 'achievements' | 'assault-recap' | 'kudos';
+  source: 'build' | 'auto-warn' | 'guild-hall' | 'achievements' | 'assault-recap' | 'kudos' | 'dst';
   /** Inactivity reports only: inactive guilds get no report (auto-warn skips them). */
   guild_active?: boolean;
   /** Inactivity reports only: @mention flagged members (guild_config.settings.disable_pings off). */
@@ -71,7 +72,7 @@ export const STATIC_DEFS: LiveDef[] = [
   {
     key: 'raid-schedule',
     label: 'Raid schedule',
-    description: 'Raid times in local time plus which guild runs which CL raid. Pinned in #raid-pings, edited in place daily.',
+    description: 'Raid times in local time (US Eastern server time, follows daylight saving) plus which guild runs which CL raid. Shows a clock-change heads-up the week before. Pinned in #raid-pings, edited in place daily.',
     channel: CHANNELS.raidPings,
     mode: 'edit',
     pin: true,
@@ -108,6 +109,14 @@ export const STATIC_DEFS: LiveDef[] = [
     channel: null,
     mode: 'append',
     source: 'kudos',
+  },
+  {
+    key: RAID_DST_NOTICE_KEY,
+    label: 'Raid clock change heads-up',
+    description: "For leadership: a week before each US daylight saving change, one post saying raid times shift 1 h in UTC (same server time), with every raid and ping before → after. Posted once per change by the daily run; earlier ones stay. Bind to #leadership-chat.",
+    channel: CHANNELS.leadershipChat,
+    mode: 'append',
+    source: 'dst',
   },
   {
     key: PARTY_BOARD_KEY,
@@ -335,6 +344,7 @@ export async function payloadsFor(supabase: SupabaseClient, key: string): Promis
   if (key.startsWith(ROSTER_PREFIX)) return rosterPayloadsFor(supabase, key);
   if (key.startsWith(RECAP_PREFIX)) return recapPayloadsFor(supabase, key);
   if (key === KUDOS_WEEKLY_KEY) return buildWeeklyShoutout(supabase, lastWeekStart());
+  if (key === RAID_DST_NOTICE_KEY) return buildDstNotice(supabase);
   return (await getLiveRow(supabase, key))?.payloads ?? null;
 }
 
@@ -343,7 +353,7 @@ export async function publishKey(supabase: SupabaseClient, key: string, force = 
   const def = findStaticDef(key) ?? (await allDefs(supabase)).find((d) => d.key === key);
   if (!def) return { ok: false, status: 'error', message_ids: [], error: `Unknown live message ${key}` };
   const payloads = await payloadsFor(supabase, key);
-  if (!payloads?.length) return { ok: false, status: 'error', message_ids: [], error: def.source === 'guild-hall' ? 'Nothing posted yet: comes with the daily guild hall run (15:50 UTC).' : def.source === 'achievements' ? 'Nothing posted yet: comes with the daily achievements run after the activity check.' : def.source === 'assault-recap' ? 'No assault waves recorded for this guild yet.' : def.source === 'kudos' ? 'Nobody gave kudos last week.' : 'Nothing posted yet: comes with the daily activity check (11:48 UTC).' };
+  if (!payloads?.length) return { ok: false, status: 'error', message_ids: [], error: def.source === 'guild-hall' ? 'Nothing posted yet: comes with the daily guild hall run (15:50 UTC).' : def.source === 'achievements' ? 'Nothing posted yet: comes with the daily achievements run after the activity check.' : def.source === 'assault-recap' ? 'No assault waves recorded for this guild yet.' : def.source === 'kudos' ? 'Nobody gave kudos last week.' : def.source === 'dst' ? 'No US clock change coming up.' : 'Nothing posted yet: comes with the daily activity check (11:48 UTC).' };
   return publishLive(supabase, key, payloads, { mode: def.mode, pin: def.pin, force });
 }
 

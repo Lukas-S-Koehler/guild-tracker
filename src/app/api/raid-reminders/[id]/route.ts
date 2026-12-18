@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase-server';
 import { verifySuperAdmin, isErrorResponse } from '@/lib/auth-helpers';
+import { RAID_TZ, utcHHMMFor } from '@/lib/raid-time';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,11 +11,18 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   const body = await req.json();
   const allowed: Record<string, unknown> = {};
-  for (const key of ['name', 'time_utc', 'discord_channel_id', 'message', 'role_ping_id', 'enabled', 'days_of_week']) {
+  for (const key of ['name', 'time_local', 'discord_channel_id', 'message', 'role_ping_id', 'enabled', 'days_of_week']) {
     if (key in body) allowed[key] = body[key];
   }
-  if (allowed.time_utc && !/^\d{2}:\d{2}(:\d{2})?$/.test(String(allowed.time_utc))) {
-    return NextResponse.json({ error: 'time_utc must be HH:MM or HH:MM:SS' }, { status: 400 });
+  // time_local = US Eastern server time; time_utc is derived (today's equivalent, display only).
+  if ('time_local' in allowed) {
+    const t = String(allowed.time_local ?? '');
+    if (!/^\d{2}:\d{2}(:\d{2})?$/.test(t)) {
+      return NextResponse.json({ error: 'time_local must be HH:MM or HH:MM:SS' }, { status: 400 });
+    }
+    allowed.time_local = `${t.slice(0, 5)}:00`;
+    allowed.timezone = RAID_TZ;
+    allowed.time_utc = `${utcHHMMFor(t.slice(0, 5))}:00`;
   }
   if ('days_of_week' in allowed) {
     const d = allowed.days_of_week;

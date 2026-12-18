@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase-server';
 import { verifySuperAdmin, isErrorResponse } from '@/lib/auth-helpers';
+import { RAID_TZ, utcHHMMFor } from '@/lib/raid-time';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest) {
   const { data, error } = await supabase
     .from('raid_reminders')
     .select('*')
-    .order('time_utc', { ascending: true });
+    .order('time_utc', { ascending: true }); // works before and after the DST migration; the panel sorts by ET
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data ?? []);
@@ -23,14 +24,16 @@ export async function POST(req: NextRequest) {
   if (isErrorResponse(auth)) return auth;
 
   const body = await req.json();
-  const { name, time_utc, discord_channel_id, message, role_ping_id, enabled, days_of_week } = body ?? {};
+  const { name, time_local, discord_channel_id, message, role_ping_id, enabled, days_of_week } = body ?? {};
 
-  if (!name || !time_utc || !discord_channel_id || !message) {
+  // Times are US Eastern server time (wall clock); they follow daylight saving.
+  if (!name || !time_local || !discord_channel_id || !message) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
   }
-  if (!/^\d{2}:\d{2}(:\d{2})?$/.test(time_utc)) {
-    return NextResponse.json({ error: 'time_utc must be HH:MM or HH:MM:SS' }, { status: 400 });
+  if (!/^\d{2}:\d{2}(:\d{2})?$/.test(time_local)) {
+    return NextResponse.json({ error: 'time_local must be HH:MM or HH:MM:SS' }, { status: 400 });
   }
+  const hhmm = String(time_local).slice(0, 5);
   let dowClean: number[] | null = null;
   if (days_of_week != null) {
     if (!Array.isArray(days_of_week) || !days_of_week.every(d => Number.isInteger(d) && d >= 0 && d <= 6)) {
@@ -45,7 +48,9 @@ export async function POST(req: NextRequest) {
     .from('raid_reminders')
     .insert({
       name,
-      time_utc,
+      time_local: `${hhmm}:00`,
+      timezone: RAID_TZ,
+      time_utc: `${utcHHMMFor(hhmm)}:00`,
       discord_channel_id,
       message,
       role_ping_id: role_ping_id || null,
