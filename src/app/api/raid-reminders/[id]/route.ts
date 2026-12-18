@@ -14,7 +14,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   for (const key of ['name', 'time_local', 'discord_channel_id', 'message', 'role_ping_id', 'enabled', 'days_of_week']) {
     if (key in body) allowed[key] = body[key];
   }
-  // time_local = US Eastern server time; time_utc is derived (today's equivalent, display only).
+  // time_local = CET/CEST wall-clock time; time_utc is derived (today's equivalent, display only).
   if ('time_local' in allowed) {
     const t = String(allowed.time_local ?? '');
     if (!/^\d{2}:\d{2}(:\d{2})?$/.test(t)) {

@@ -8,7 +8,7 @@
 --      in Vercel/hosting. Must match, or /api/cron/raid-reminders returns 401.
 --   3. Enable pg_cron + pg_net in Supabase dashboard (Database → Extensions).
 --
--- FOLLOW-UP: run database/raid-reminders-dst.sql (ET times that follow US daylight saving).
+-- FOLLOW-UP: run database/raid-reminders-dst.sql (CET/CEST times that follow EU summer time).
 --
 -- Secret sits in cron.job table. Readable only by superuser/service_role.
 -- ============================================================================

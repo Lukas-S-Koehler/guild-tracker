@@ -18,8 +18,8 @@ interface Row {
   timezone?: string | null;
 }
 
-// pg_cron fires this every minute. Reminders store a US Eastern wall-clock time (time_local), so
-// they fire when the clock in their timezone reads that time: pings follow daylight saving.
+// pg_cron fires this every minute. Reminders store a CET/CEST wall-clock time (time_local), so
+// they fire when the clock in their timezone reads that time: pings follow EU summer time.
 // Rows without time_local (migration database/raid-reminders-dst.sql not run yet) keep the old
 // fixed-UTC behaviour.
 export async function POST(req: NextRequest) {

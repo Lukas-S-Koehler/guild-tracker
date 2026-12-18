@@ -565,6 +565,18 @@ export function handleRollOverYes(i: GiveawayInteraction) {
 
 const HP = 'ga:hp:'; // + action:id   (buttons / selects)
 
+/** Trade accepted. From pending / claimed it's a host backfill (winner got it in game without pressing Claim). */
+function markDone(s: Slot, ign: string, by: string) {
+  const now = new Date().toISOString();
+  if (s.status === 'pending' || s.status === 'claimed') s.backfilled_by = by;
+  s.ign = ign;
+  s.claimed_at ??= now;
+  s.sent_at ??= now;
+  s.done_at = now;
+  s.status = 'done';
+  s.reminded = null;
+}
+
 function slotLine(s: Slot): string {
   const who = s.discord_id ? `<@${s.discord_id}>` : '*nobody eligible*';
   let state = '';
@@ -573,7 +585,7 @@ function slotLine(s: Slot): string {
   else if (s.status === 'pending') state = `⏳ not claimed · deadline ${h(s.won_at, CLAIM_HOURS)}`;
   else if (s.status === 'claimed') state = `✅ claimed for **${s.ign}** · send it in game`;
   else if (s.status === 'sent') state = `📦 sent to **${s.ign}** · trade deadline ${h(s.sent_at, TRADE_HOURS)}`;
-  else if (s.status === 'done') state = `🤝 trade accepted by **${s.ign}**`;
+  else if (s.status === 'done') state = `🤝 trade accepted by **${s.ign}**${s.backfilled_by ? ` · marked by <@${s.backfilled_by}>` : ''}`;
   else state = '🎰 rolled over';
   const dd = s.dd ? ` · 🎲 ${s.dd.pick}${s.dd.roll ? `→${s.dd.roll}${s.dd.hit ? ' DOUBLE' : ''}` : '…'}` : '';
   const rr = s.history.length ? ` · 🔁 ${s.history.length}×` : '';
@@ -601,18 +613,23 @@ async function panelPayload(supabase: SupabaseClient, g: Giveaway, donorOnly = f
     const sentOpts = g.winners
       .filter((w) => w.discord_id && (w.status === 'pending' || w.status === 'claimed'))
       .map((w) => ({ label: `${placeLabel(w.place)}: ${w.ign ?? '(not claimed yet)'}`.slice(0, 100), value: String(w.place), description: slotPrize(w).slice(0, 100) }));
+    // Also unclaimed / claimed: backfill winners who got the prize in game without pressing Claim.
     const doneOpts = g.winners
-      .filter((w) => w.discord_id && w.status === 'sent')
-      .map((w) => ({ label: `${placeLabel(w.place)}: ${w.ign}`.slice(0, 100), value: String(w.place), description: slotPrize(w).slice(0, 100) }));
+      .filter((w) => w.discord_id && (w.status === 'pending' || w.status === 'claimed' || w.status === 'sent'))
+      .map((w) => ({
+        label: `${placeLabel(w.place)}: ${w.ign ?? '(not claimed)'}`.slice(0, 100),
+        value: String(w.place),
+        description: `${w.status === 'sent' ? '' : w.status === 'claimed' ? 'claimed, not marked sent · ' : 'never claimed · '}${slotPrize(w)}`.slice(0, 100),
+      }));
     const rerollOpts = g.winners
       .filter((w) => w.status === 'pending' || w.status === 'claimed' || w.status === 'sent' || !w.discord_id)
       .map((w) => ({ label: `${placeLabel(w.place)} place${w.discord_id ? '' : ' (empty)'}`, value: String(w.place), description: slotPrize(w).slice(0, 100) }));
     if (sentOpts.length) comps.push({ type: 1, components: [{ type: 3, custom_id: `${HP}sent:${g.id}`, placeholder: '📦 Mark prize sent…', options: sentOpts }] });
-    if (doneOpts.length) comps.push({ type: 1, components: [{ type: 3, custom_id: `${HP}done:${g.id}`, placeholder: '🤝 Trade accepted…', options: doneOpts }] });
+    if (doneOpts.length) comps.push({ type: 1, components: [{ type: 3, custom_id: `${HP}done:${g.id}`, placeholder: '🤝 Received in game (trade accepted)…', options: doneOpts }] });
     if (rerollOpts.length && !donorOnly) comps.push({ type: 1, components: [{ type: 3, custom_id: `${HP}reroll:${g.id}`, placeholder: '🔁 Reroll a winner…', options: rerollOpts }] });
     if (!donorOnly) comps.push({ type: 1, components: [btn('nextpot', pot?.length ? 'Next pot' : 'Set next pot', 2, '🎰')] });
     return {
-      content: [head, '', ...g.winners.map(slotLine), '', pot?.length ? `🎰 Next giveaway pot: ${potText(pot)}` : '', '-# Reroll = next person in the drawn order (posted publicly). The bot can\'t see trades: reroll when a winner misses a deadline.'].filter((x) => x !== '').join('\n').slice(0, 2000),
+      content: [head, '', ...g.winners.map(slotLine), '', pot?.length ? `🎰 Next giveaway pot: ${potText(pot)}` : '', '-# Reroll = next person in the drawn order (posted publicly). The bot can\'t see trades: reroll when a winner misses a deadline. Got it in game without claiming? Use 🤝 Received.'].filter((x) => x !== '').join('\n').slice(0, 2000),
       components: comps,
     };
   }
@@ -632,12 +649,12 @@ export function handleHostButton(i: GiveawayInteraction) {
 }
 
 export async function handlePanel(i: GiveawayInteraction) {
-  const [action, id] = (i.data.custom_id ?? '').slice(HP.length).split(':');
+  const [action, id, placeArg] = (i.data.custom_id ?? '').slice(HP.length).split(':');
   const supabase = createAdminClient();
   const g = await getGiveaway(supabase, id!);
   if (!g) return update({ content: 'Giveaway not found.', components: [] });
   const donorOnly = !canManage(g, i);
-  if (donorOnly && !(isDonor(g, i) && (action === 'sent' || action === 'done'))) return reply('Only the host or Leadership can do that.');
+  if (donorOnly && !(isDonor(g, i) && (action === 'sent' || action === 'done' || action === 'donechar'))) return reply('Only the host or Leadership can do that.');
 
   if (action === 'donor') {
     if (g.status !== 'open' && g.status !== 'scheduled') return reply('The donor can only be changed before the draw.');
@@ -681,6 +698,19 @@ export async function handlePanel(i: GiveawayInteraction) {
       return { content: '⏹️ Ended. The draw posts within a minute (it waits for the next randomness round).', components: [] };
     }, 'update');
   }
+  if (action === 'donechar') {
+    // Backfill step 2: the host picked which character received the prize.
+    const s = g.winners.find((w) => w.place === Number(placeArg));
+    const ch = s?.chars.find((c) => c.member_id === i.data.values?.[0]);
+    if (!s || !ch) return reply('Unknown place or character.');
+    return deferred(i, async () => {
+      if (s.status === 'done' || s.status === 'rolled_over' || !s.discord_id) return panelPayload(supabase, g, donorOnly);
+      markDone(s, ch.ign, caller(i).id);
+      await saveGiveaway(supabase, g.id, { winners: g.winners });
+      await syncResult(g);
+      return panelPayload(supabase, g, donorOnly);
+    }, 'update');
+  }
   if (action === 'sent' || action === 'done' || action === 'reroll') {
     const place = Number(i.data.values?.[0]);
     const s = g.winners.find((w) => w.place === place);
@@ -693,8 +723,21 @@ export async function handlePanel(i: GiveawayInteraction) {
     return deferred(i, async () => {
       if (!s.discord_id) return panelPayload(supabase, g, donorOnly);
       if (action === 'done') {
-        s.status = 'done';
-        s.done_at = new Date().toISOString();
+        if (s.status === 'done' || s.status === 'rolled_over') return panelPayload(supabase, g, donorOnly);
+        const ign = s.ign ?? (s.chars.length === 1 ? s.chars[0]!.ign : null);
+        if (!ign) {
+          // Never claimed and several Dream characters: ask which one got it.
+          return {
+            content: `🤝 ${placeLabel(s.place)} place · **${slotPrize(s)}** · <@${s.discord_id}> never claimed. Which character received it in game?`,
+            components: [{
+              type: 1, components: [{
+                type: 3, custom_id: `${HP}donechar:${g.id}:${s.place}`, placeholder: 'Character that got the prize',
+                options: s.chars.slice(0, 25).map((c) => ({ label: c.ign, value: c.member_id, description: c.tag ? `in ${c.tag} at the draw` : undefined })),
+              }],
+            }],
+          };
+        }
+        markDone(s, ign, caller(i).id);
       } else {
         s.status = 'sent';
         s.sent_at = new Date().toISOString();

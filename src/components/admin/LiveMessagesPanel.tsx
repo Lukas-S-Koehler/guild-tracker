@@ -192,7 +192,7 @@ function LiveCard({ item, onChange }: { item: Item; onChange: () => void }) {
             {item.source === 'guild-hall' && ' · updated daily at 15:50 UTC'}
             {item.source === 'achievements' && ' · new post daily after the activity check'}
             {item.source === 'assault-recap' && ' · posted once after the season ends'}
-            {item.source === 'dst' && ' · posted once a week before each US clock change'}
+            {item.source === 'dst' && ' · posted once a week before each EU clock change'}
             {item.source === 'kudos' && ' · new post every Monday after the activity check'}
           </p>
         )}

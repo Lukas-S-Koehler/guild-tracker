@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   const { data, error } = await supabase
     .from('raid_reminders')
     .select('*')
-    .order('time_utc', { ascending: true }); // works before and after the DST migration; the panel sorts by ET
+    .order('time_utc', { ascending: true }); // works before and after the DST migration; the panel sorts by raid-clock time
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data ?? []);
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const { name, time_local, discord_channel_id, message, role_ping_id, enabled, days_of_week } = body ?? {};
 
-  // Times are US Eastern server time (wall clock); they follow daylight saving.
+  // Times are CET/CEST wall-clock times; they follow EU summer time.
   if (!name || !time_local || !discord_channel_id || !message) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
   }

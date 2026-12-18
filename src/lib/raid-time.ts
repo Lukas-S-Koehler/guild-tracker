@@ -1,13 +1,16 @@
 /**
- * Raid clock: IdleMMO raids run on US Eastern server time, so they follow US daylight saving.
+ * Raid clock: Dream raids are planned on central European time (CET/CEST), so they follow EU
+ * summer time (last Sunday of March / October, 01:00 UTC; the US changes on other dates).
  * Everything raid-related (reminder pings, /raid, the #raid-pings schedule, the admin panel and
- * the leadership heads-up) stores and shows times as ET wall-clock times and converts to UTC
+ * the leadership heads-up) stores and shows times as CET/CEST wall-clock times and converts to UTC
  * per day with these helpers. Pure Intl, no deps, safe in server and client code.
  */
 
-export const RAID_TZ = 'America/New_York';
-/** Short label used everywhere a raid time is shown in server time. */
-export const RAID_TZ_SHORT = 'ET';
+export const RAID_TZ = 'Europe/Berlin';
+/** Label for raid clock times at an instant: "CET" in winter, "CEST" in summer. */
+export const raidTz = (at = Date.now()) => (tzOffsetMin(at, RAID_TZ) > 60 ? 'CEST' : 'CET');
+/** Season-neutral label for texts about the rule itself. */
+export const RAID_TZ_NAME = 'CET/CEST';
 /** How many days before a clock change the heads-ups start (schedule embed, pings, leadership post). */
 export const DST_NOTICE_DAYS = 7;
 /** How many days after a clock change pings keep a "moved" note. */
@@ -149,7 +152,7 @@ export function lastClockChange(from = Date.now(), tz = RAID_TZ, backDays = 400)
 export const daysUntil = (at: number, from = Date.now()) => Math.max(0, Math.ceil((at - from) / DAY));
 
 /** "daylight saving starts" / "daylight saving ends". */
-export const changeName = (c: ClockChange) => (c.springForward ? 'US daylight saving starts' : 'US daylight saving ends');
+export const changeName = (c: ClockChange) => (c.springForward ? 'EU summer time starts' : 'EU summer time ends');
 /** "1 hour earlier" / "1 hour later" (in UTC and for anyone whose clock doesn't change that day). */
 export function shiftPhrase(c: ClockChange): string {
   const h = Math.abs(c.utcShiftMin) / 60;
@@ -159,5 +162,5 @@ export function shiftPhrase(c: ClockChange): string {
 /** Discord timestamp tag. */
 export const dts = (ms: number, style: 't' | 'T' | 'd' | 'D' | 'f' | 'F' | 'R' = 't') => `<t:${Math.floor(ms / 1000)}:${style}>`;
 
-/** ET wall time (HH:MM) of a raid reminder row; legacy rows without time_local use today's ET equivalent of time_utc. */
-export const reminderET = (r: { time_local?: string | null; time_utc: string }) => (r.time_local ?? zonedHHMMForUtc(r.time_utc)).slice(0, 5);
+/** CET/CEST wall time (HH:MM) of a raid reminder row; legacy rows without time_local use today's equivalent of time_utc. */
+export const reminderLocal = (r: { time_local?: string | null; time_utc: string }) => (r.time_local ?? zonedHHMMForUtc(r.time_utc)).slice(0, 5);

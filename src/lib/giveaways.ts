@@ -69,6 +69,7 @@ export interface Slot {
   sent_at?: string | null;
   done_at?: string | null;
   reminded?: string | null;   // 'claim' | 'trade': host was pinged for that deadline
+  backfilled_by?: string | null; // host who marked it received without the winner claiming
   dd?: { pick: number; round: number; roll?: number; hit?: boolean } | null;
   history: SlotHistory[];     // earlier winners of this place (rerolls)
 }
