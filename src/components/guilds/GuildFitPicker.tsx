@@ -125,12 +125,12 @@ export default function GuildFitPicker({ guilds }: { guilds: FitGuild[] }) {
             <div className="rounded-lg border p-4 space-y-2">
               <p className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground"><Shield className="h-3.5 w-3.5" />Or no raids: pools &amp; assaults</p>
               {answer.de && (
-                <p className="text-sm"><GuildLink g={answer.de} />: Energizing Pools guild (MF and EXP boost), open to every level. Casual assaults too.</p>
+                <p className="text-sm"><GuildLink g={answer.de} />: Energizing Pools guild (MF and EXP boost), open to every level. Assault push at the end of the season.</p>
               )}
               {answer.di && (
                 <p className="text-sm">
                   <GuildLink g={answer.di} />:{' '}
-                  {answer.di_open ? 'hardcore assaults, you qualify (CL 88+).' : <span className="text-muted-foreground">hardcore assaults at CL 88+, {answer.di_levels_needed} to go.</span>}
+                  {answer.di_open ? 'hardcore assaults all season, you qualify (CL 88+).' : <span className="text-muted-foreground">hardcore assaults all season at CL 88+, {answer.di_levels_needed} to go.</span>}
                 </p>
               )}
             </div>

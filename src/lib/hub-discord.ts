@@ -304,9 +304,9 @@ export function handleGuild(i: HubInteraction) {
 
     const kind =
       g.id === ASSAULT_ENTRY_GUILD_ID
-        ? 'Energizing Pools guild (casual assaults), open to every level'
+        ? 'Energizing Pools guild with an end-of-season assault push, open to every level'
         : g.id === ASSAULT_TOP_GUILD_ID
-          ? `Hardcore assaults, CL ${ASSAULT_TOP_MIN_CL}+`
+          ? `Hardcore assaults all season, CL ${ASSAULT_TOP_MIN_CL}+`
           : `CL ${raidCls(g).join(' / ')} raids · join from CL ${g.min_level}`;
     const st = g.stats;
     return {

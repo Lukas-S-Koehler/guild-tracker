@@ -8,8 +8,8 @@
  *   Guilds sharing a tier (DT/DR) are equal options.
  * - If that guild is full you go one tier down (and so on). We don't know when a guild is full,
  *   so the tier below is always shown as the fallback.
- * - Dream Engineers (assaults, no raids) is open to every level.
- * - Dream Invaders (hardcore assaults, no raids) takes CL 88+.
+ * - Dream Engineers (pools + end-of-season assault push, no raids) is open to every level.
+ * - Dream Invaders (hardcore assaults all season, no raids) takes CL 88+.
  */
 import { ASSAULT_ENTRY_GUILD_ID, ASSAULT_TOP_GUILD_ID, ASSAULT_TOP_MIN_CL, type Raid } from '@/lib/raids';
 

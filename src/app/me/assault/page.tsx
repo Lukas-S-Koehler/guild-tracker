@@ -190,8 +190,8 @@ function MeAssaultInner() {
             <p>No assault contributions in season {data.season}{data.finished ? '' : ' yet'}.</p>
             {guilds.length === 0 && !data.finished && (
               <p>
-                Want to fight? <Link href="/guilds/DE" className="underline">Dream Engineers</Link> is open to every level (casual assaults),{' '}
-                <Link href="/guilds/DI" className="underline">Dream Invaders</Link> runs hardcore assaults from CL {ASSAULT_TOP_MIN_CL}.
+                Want to fight? <Link href="/guilds/DE" className="underline">Dream Engineers</Link> is open to every level (end-of-season assault push),{' '}
+                <Link href="/guilds/DI" className="underline">Dream Invaders</Link> runs hardcore assaults all season from CL {ASSAULT_TOP_MIN_CL}.
               </p>
             )}
           </CardContent>

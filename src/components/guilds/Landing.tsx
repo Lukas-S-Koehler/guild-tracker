@@ -75,13 +75,13 @@ export default function Landing() {
               {de && (
                 <li>
                   <Link href={`/guilds/${de.tag.toLowerCase()}`} className="font-medium hover:underline">{de.name}</Link>
-                  <span className="text-muted-foreground"> · Energizing Pools guild, every level. Casual assaults on the side.</span>
+                  <span className="text-muted-foreground"> · Energizing Pools guild, every level. Assault push at the end of the season.</span>
                 </li>
               )}
               {di && (
                 <li>
                   <Link href={`/guilds/${di.tag.toLowerCase()}`} className="font-medium hover:underline">{di.name}</Link>
-                  <span className="text-muted-foreground"> · hardcore assaults, CL {ASSAULT_TOP_MIN_CL}+</span>
+                  <span className="text-muted-foreground"> · hardcore assaults all season, CL {ASSAULT_TOP_MIN_CL}+</span>
                 </li>
               )}
             </ul>

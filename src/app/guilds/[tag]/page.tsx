@@ -67,8 +67,8 @@ export default async function GuildPage({ params }: Props) {
           <p className="text-muted-foreground mt-1">
             {g.is_assault
               ? g.id === ASSAULT_TOP_GUILD_ID
-                ? `Hardcore assault guild for CL ${ASSAULT_TOP_MIN_CL}+. No raids.`
-                : 'Energizing Pools guild open to every level: up to 12% Magic Find and 15% EXP from the pool, casual assaults on the side. No raids.'
+                ? `Hardcore assault guild for CL ${ASSAULT_TOP_MIN_CL}+: assaults all season to conquer as many locations as possible. No raids.`
+                : 'Energizing Pools guild open to every level: up to 12% Magic Find and 15% EXP from the pool, plus an assault push at the end of the season. No raids.'
               : `Raid guild for combat level ${g.min_level > 1 ? `${g.min_level}+` : '1 and up'}.`}
           </p>
         </div>
@@ -97,9 +97,9 @@ export default async function GuildPage({ params }: Props) {
           <CardContent className="space-y-2">
             {g.is_assault ? (
               g.id === ASSAULT_ENTRY_GUILD_ID ? (
-                <p className="text-sm text-muted-foreground">No scheduled raids. The guild hall runs Energizing Pools: boosts scale with your Guild Mastery, up to 12% Magic Find and 15% EXP. Members also join casual conquest assaults.</p>
+                <p className="text-sm text-muted-foreground">No scheduled raids. The guild hall runs Energizing Pools: boosts scale with your Guild Mastery, up to 12% Magic Find and 15% EXP. At the end of the season the guild pushes assaults in selected locations, usually The Citadel, to rank for the conquest boosts.</p>
               ) : (
-                <p className="text-sm text-muted-foreground">No scheduled raids. The guild fights conquest zones together: waves, marks and territory boosts for the top guilds, with shard rewards each season.</p>
+                <p className="text-sm text-muted-foreground">No scheduled raids. The guild assaults all season long to conquer as many locations as possible and rank as high as it can in each: territory boosts for the top guilds, with shard rewards each season.</p>
               )
             ) : g.raids.length === 0 ? (
               <p className="text-sm text-muted-foreground">Raid not set yet.</p>

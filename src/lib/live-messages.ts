@@ -270,8 +270,8 @@ async function buildGuildDirectory(supabase: SupabaseClient): Promise<LivePayloa
     }
   }
   if (de || di) lines.push('', '### 💧 Pools & assaults (no raids)');
-  if (de) lines.push(guildLine(de, contacts, 'Energizing Pools (up to 12% MF / 15% EXP), every level'));
-  if (di) lines.push(guildLine(di, contacts, `hardcore assaults, CL ${ASSAULT_TOP_MIN_CL}+`));
+  if (de) lines.push(guildLine(de, contacts, 'Energizing Pools (up to 12% MF / 15% EXP), every level, end-of-season assault push'));
+  if (di) lines.push(guildLine(di, contacts, `hardcore assaults all season, CL ${ASSAULT_TOP_MIN_CL}+`));
   return textPayloads(lines);
 }
 

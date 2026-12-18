@@ -47,9 +47,9 @@ export function raidLabel(r: Pick<Raid, 'min_cl'>): string {
   return `CL ${r.min_cl} raid`;
 }
 
-/** Dream Engineers: assault guild open to every level (no raids). Anyone can pick it instead of a raid guild. */
+/** Dream Engineers: Energizing Pools guild with an end-of-season assault push (no raids), open to every level. Anyone can pick it instead of a raid guild. */
 export const ASSAULT_ENTRY_GUILD_ID = '1184';
-/** Dream Invaders: hardcore assaults (no raids), CL 88+. */
+/** Dream Invaders: hardcore assaults all season (no raids), CL 88+. */
 export const ASSAULT_TOP_GUILD_ID = '138';
 /** Combat level Dream Invaders asks for. */
 export const ASSAULT_TOP_MIN_CL = 88;

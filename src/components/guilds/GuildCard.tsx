@@ -33,7 +33,7 @@ export default function GuildCard({ guild }: { guild: DirectoryGuild }) {
           <div className="text-sm text-muted-foreground space-y-1">
             <p className="flex items-center gap-2">
               <Swords className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{guild.is_assault ? (guild.id === ASSAULT_TOP_GUILD_ID ? 'Hardcore assaults' : 'Energizing Pools, casual assaults') : guild.raids.map(raidLabel).join(', ') || 'Raids'}</span>
+              <span className="truncate">{guild.is_assault ? (guild.id === ASSAULT_TOP_GUILD_ID ? 'Hardcore assaults, all season' : 'Energizing Pools, season-end assaults') : guild.raids.map(raidLabel).join(', ') || 'Raids'}</span>
             </p>
             <p className="flex items-center gap-2"><Coins className="h-3.5 w-3.5 shrink-0" />{requirementLabel(guild)}</p>
             <p className="flex items-center gap-2"><Users className="h-3.5 w-3.5 shrink-0" />{guild.member_count} members</p>

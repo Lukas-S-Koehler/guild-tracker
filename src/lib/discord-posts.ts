@@ -27,8 +27,8 @@ export function raidLines(guilds: DirectoryGuild[]): string[] {
 
 export function noRaidLines(de?: DirectoryGuild, di?: DirectoryGuild): string[] {
   const out: string[] = [];
-  if (de) out.push(`**${tagged(de)}** · Energizing Pools (up to 12% MF / 15% EXP), every level, casual assaults · ${req(de)}`);
-  if (di) out.push(`**${tagged(di)}** · hardcore assaults, CL ${ASSAULT_TOP_MIN_CL}+ · ${req(di)}`);
+  if (de) out.push(`**${tagged(de)}** · Energizing Pools (up to 12% MF / 15% EXP), every level, end-of-season assault push · ${req(de)}`);
+  if (di) out.push(`**${tagged(di)}** · hardcore assaults all season, CL ${ASSAULT_TOP_MIN_CL}+ · ${req(di)}`);
   return out;
 }
 
@@ -74,8 +74,8 @@ export function buildPosts(dir: GuildDirectory, site: string, guild: DirectoryGu
     const g = guild;
     const what = g.is_assault
       ? g.id === ASSAULT_TOP_GUILD_ID
-        ? `Hardcore assaults, CL ${ASSAULT_TOP_MIN_CL}+. No raids.`
-        : 'Energizing Pools guild (up to 12% Magic Find / 15% EXP), every level. Casual assaults, no raids.'
+        ? `Hardcore assaults all season, CL ${ASSAULT_TOP_MIN_CL}+. We fight to conquer as many locations as possible. No raids.`
+        : 'Energizing Pools guild (up to 12% Magic Find / 15% EXP), every level. Assault push at the end of the season, no raids.'
       : `CL ${raidCls(g).join(' / ')} raids${g.min_level > 1 ? `, CL ${g.min_level}+ to join` : ', every level welcome'}.`;
     const lead = g.leadership.filter((l) => l.position === 'LEADER').map((l) => l.ign);
     single = [

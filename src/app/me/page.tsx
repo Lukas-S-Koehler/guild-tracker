@@ -98,7 +98,7 @@ function NudgeLine({ c }: { c: MeSummary['characters'][number] }) {
       ? <span>Hardcore assaults in <b className="text-foreground">{n.guild_name}</b> open at CL {n.min_level} ({n.levels_needed} to go).</span>
       : <span>Want hardcore assaults? You meet CL {n.min_level} for <b className="text-foreground">{n.guild_name}</b>. Ask an officer.</span>;
   if (n.kind === 'assault_entry')
-    return <span>Top raid tier. Want assaults instead? <b className="text-foreground">{n.guild_name}</b> is open to every level.</span>;
+    return <span>Top raid tier. Want pools and an end-of-season assault push instead? <b className="text-foreground">{n.guild_name}</b> is open to every level.</span>;
   if (n.kind === 'eligible')
     return <span>Meets the CL {n.min_level} requirement for <b className="text-foreground">{n.guild_name}</b>. Ask an officer about moving up.</span>;
   return <span>{n.levels_needed} CL until <b className="text-foreground">{n.guild_name}</b> (CL {n.min_level}).</span>;

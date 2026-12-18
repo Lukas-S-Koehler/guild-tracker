@@ -26,6 +26,10 @@ export const ZENITH_URL = 'https://zenith-companion.vercel.app/';
 export const POTIONS_URL = 'https://www.iddlemmotools.com/categories?category=consumables&label=Potions+%26+Food';
 export const ESSENCES_URL = 'https://www.iddlemmotools.com/categories?category=essence_crystals&label=Essence+Crystals';
 export const IDLEMMO_TOOLS_URL = 'https://www.iddlemmotools.com/';
+export const COMPANION_DB_URL = 'https://immo-companion-db.netlify.app/';
+export const BUZZ_PETS_URL = 'https://buzz-pets.vercel.app/';
+export const BOSS_HOUR_URL = 'https://sadbyte.netlify.app/tools/boss-hour';
+export const LOOT_LEDGER_URL = 'https://idlemmo-loot-ledger.idle-toolbox.workers.dev/';
 export const COMBAT_CALC_PATH = '/tools/combat-calculator.html';
 
 export const GUIDE_SECTIONS: GuideSection[] = [
@@ -545,8 +549,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         type: 'list',
         items: [
-          '**Dream Invaders** — CL 80+, assault-only. 35,000 gold stockpile weekly, Legendary BIS5 gear or better.',
-          '**Dream Engineers** — mainly an **Energizing Pools** guild, casual assaults second. No real CL requirement. 5,000/day.',
+          '**Dream Invaders** — CL 80+, assault-only: hardcore assaults all season to conquer as many locations as possible. 35,000 gold stockpile weekly, Legendary BIS5 gear or better.',
+          '**Dream Engineers** — mainly an **Energizing Pools** guild, with an assault push at the end of the season in selected locations (usually The Citadel) for the conquest boosts. No real CL requirement. 5,000/day.',
         ],
       },
       { type: 'sub', text: '🛡️ Raid guilds' },
@@ -612,15 +616,26 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     title: 'Tools & Links',
     blurb: 'Bookmark these.',
     blocks: [
+      { type: 'sub', text: 'Dream tools' },
       {
         type: 'links',
         links: [
           { label: 'Combat Calculator', url: COMBAT_CALC_PATH, note: 'hits-to-kill & damage estimates' },
-          { label: 'Dungeon Tracker', url: DUNGEON_TRACKER_URL, note: 'dungeon profile & planning' },
-          { label: 'Pet sheet', url: PET_SHEET_URL, note: 'every pet number' },
           { label: 'Assault Guide', url: '/assault/guide', note: 'conquest planning' },
+          { label: 'Pet sheet', url: PET_SHEET_URL, note: 'every pet number' },
+        ],
+      },
+      { type: 'sub', text: 'Community tools' },
+      {
+        type: 'links',
+        links: [
           { label: 'Zenith Companion', url: ZENITH_URL, note: 'all-round companion app' },
-          { label: 'IdleMMO Tools', url: IDLEMMO_TOOLS_URL, note: 'item & price browser' },
+          { label: 'Companion DB', url: COMPANION_DB_URL, note: 'huge database of items, enemies & players (by ShuraBlack)' },
+          { label: 'IdleMMO Tools', url: IDLEMMO_TOOLS_URL, note: 'item & price browser (by Ugniusi)' },
+          { label: 'Dungeon Tracker', url: DUNGEON_TRACKER_URL, note: 'dungeoneering planner + extras (by Lukas)' },
+          { label: 'Buzz Pets', url: BUZZ_PETS_URL, note: 'pet tool (by LittleBuzz)' },
+          { label: 'Boss Hour', url: BOSS_HOUR_URL, note: 'world boss reminders (by Socio)' },
+          { label: 'Loot Ledger', url: LOOT_LEDGER_URL, note: 'combat info, may be outdated (by UncrownedGod)' },
           { label: 'Potions & food', url: POTIONS_URL, note: 'consumables overview' },
           { label: 'Essence crystals', url: ESSENCES_URL },
         ],

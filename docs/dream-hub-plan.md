@@ -55,6 +55,19 @@ set per guild in Admin → Guilds (`guild_config.settings.raids`); unset = the r
 Assault guilds (`guilds.is_assault`: DE, DI) run no raids. DE is open to every level; DI is hardcore assaults at CL 88+ (`ASSAULT_TOP_MIN_CL`, overrides DI's `min_level` in the DB). Raids are called by CL in the community ("CL 92 raids"), names are secondary (`raidLabel`). Guild matching (`src/lib/guild-fit.ts`, 2026-11-23): your raid guild is the highest CL tier at or below your CL (CL 69 → the CL 60 guild); if it's full, go one tier down; DE is always an option, DI from CL 88. Used by /me now; reuse in step 5 (guild pages, "which guild fits me" picker matches on CL + raid), step 7 (live raid
 schedule message) and F5 (calendar). `raid_reminders` could get a `raid_key` column later to tie pings to a raid.
 
+## Guild goals (user, 2026-12-11)
+
+| Guild | Goal |
+|---|---|
+| **DE** Dream Engineers | Energizing Pools first. At the end of the season an assault push for the conquest ranking boosts in selected locations, usually The Citadel. |
+| **DI** Dream Invaders | Hardcore assaults all season: conquer as many locations and rank as high as possible. |
+| **DT, DW** (and similar) | Next candidates for **casual assaulting**: fairly high-level players who battle anyway. Direction only, nothing started. |
+| Lower guilds | Possibly introduced to assaulting later. |
+
+Only DE and DI goals appear in member-facing texts; the rest is not announced. Before a raid guild can assault in the tool:
+`guilds.is_assault` currently means both "assaults" and "runs no raids" (guild pages, guild fit, /me, roster, eligibility), so
+it must be split into two separate settings first. Don't just switch it on for DT/DW: they would lose their raids on the site.
+
 ## Phase 2: gamification and community
 
 | # | Step | Status |

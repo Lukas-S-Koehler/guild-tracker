@@ -39,7 +39,7 @@ export default async function GuildsPage() {
       {assault.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-xl font-semibold">Pool &amp; assault guilds</h2>
-          <p className="text-sm text-muted-foreground">No raids. Dream Engineers is the Energizing Pools guild (every level, casual assaults); Dream Invaders is hardcore assaults at CL 88+.</p>
+          <p className="text-sm text-muted-foreground">No raids. Dream Engineers is the Energizing Pools guild (every level) with an end-of-season assault push; Dream Invaders runs hardcore assaults all season at CL 88+.</p>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {assault.map((g) => <GuildCard key={g.id} guild={g} />)}
           </div>
