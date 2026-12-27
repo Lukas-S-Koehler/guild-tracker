@@ -12,6 +12,7 @@ export async function priceItems(
   supabase: SupabaseClient,
   apiKey: string,
   names: string[],
+  opts: { exact?: boolean } = {},
 ): Promise<Record<string, number>> {
   const keys = Array.from(new Set(names.map(n => n.toLowerCase())));
   const since = new Date(Date.now() - CACHE_HOURS * 3600_000).toISOString();
@@ -29,7 +30,7 @@ export async function priceItems(
   for (const name of names) {
     const key = name.toLowerCase();
     if (prices[key] !== undefined) continue;
-    const result = await api.getItemPrice(name);
+    const result = await api.getItemPrice(name, opts);
     prices[key] = result.price;
     if (result.price > 0) {
       await supabase.from('market_cache').upsert({

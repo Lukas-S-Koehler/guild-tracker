@@ -367,6 +367,7 @@ export function computeMetrics(ctx: Context, acc: Account): Map<Metric, MetricVa
   m.set('best_streak', { value: best, at: (t) => streakReach[t - 1] ?? null });
 
   // Challenges / stockpile: each item counts once per guild + game day, however many donations.
+  // Guild quest hand-ins have no ladder: members should deposit to the stockpile instead.
   const itemSeries = (type: string) => {
     const seen = new Map<string, string>();
     for (const e of events) {

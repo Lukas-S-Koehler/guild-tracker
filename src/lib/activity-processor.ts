@@ -1,5 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { IdleMMOApi, ActivityEvent } from './idlemmo-api';
+import { QUEST_PREFIX, QUEST_UNCOUNTED_PREFIX, countQuestContributions, isQuestContributionEvent, isStockpileQuestEvent } from './contributions';
 
 // Game day ends at 11:50 UTC; events before this belong to the previous calendar day.
 // Day cycle: 11:50 UTC (13:50 GMT+2) → next day 11:49 UTC (13:49 GMT+2).
@@ -7,7 +8,8 @@ export const DAY_BOUNDARY_OFFSET_MINUTES = 710; // minutes to subtract to get ga
 
 interface DayMemberActivity {
   raids: number;
-  donations: Array<{ item: string; quantity: number }>;
+  /** quest = own-inventory guild quest hand-in; counts only if the guild's count_quest_contributions is on. */
+  donations: Array<{ item: string; quantity: number; quest?: boolean }>;
   deposits: Array<{ item: string; quantity: number }>;
   logOrder: number;
 }
@@ -90,6 +92,12 @@ export async function processActivityEvents(
       }
     } else if (isRaidEvent(event.type, event.text)) {
       activity.raids += 1;
+    } else if (isStockpileQuestEvent(event.type, event.text)) {
+      // Using stockpile items for a quest is never activity: the depositor already got the credit.
+    } else if (isQuestContributionEvent(event.type, event.text)) {
+      if (event.item && event.value) {
+        activity.donations.push({ item: event.item.name, quantity: event.value, quest: true });
+      }
     } else if (isDonationEvent(event.type, event.text)) {
       if (event.item && event.value) {
         activity.donations.push({ item: event.item.name, quantity: event.value });
@@ -156,6 +164,7 @@ export async function processActivityEvents(
   const donationReq = config?.settings?.donation_requirement ?? 5000;
   const overflowEnabled: boolean = config?.settings?.overflow_enabled ?? true;
   const overflowLimit: number = config?.settings?.overflow_limit ?? 10000;
+  const countQuests = countQuestContributions(config?.settings);
 
   // Fetch active buildings for valid deposit items
   const activeBuildings: string[] = config?.settings?.active_buildings || [];
@@ -229,12 +238,21 @@ export async function processActivityEvents(
       let donationGold = 0;
       const donationRows: Array<{ item: string; qty: number; price: number; total: number }> = [];
 
+      // One row per stored item name (the table is unique on daily_log_id + item_name),
+      // so repeat hand-ins of the same item on one day add up instead of overwriting.
+      const donationByKey = new Map<string, { item: string; qty: number; price: number; total: number }>();
       for (const d of activity.donations) {
         const price = priceMap[d.item.toLowerCase()] ?? 0;
         const total = price * d.quantity;
-        donationGold += total;
-        donationRows.push({ item: d.item, qty: d.quantity, price, total });
+        const counted = !d.quest || countQuests;
+        if (counted) donationGold += total;
+        // Quest rows are kept either way (visible in activity), prefixed with whether they counted.
+        const key = d.quest ? `${counted ? QUEST_PREFIX : QUEST_UNCOUNTED_PREFIX}${d.item}` : d.item;
+        const row = donationByKey.get(key);
+        if (row) { row.qty += d.quantity; row.total += total; }
+        else donationByKey.set(key, { item: key, qty: d.quantity, price, total });
       }
+      donationRows.push(...Array.from(donationByKey.values()));
 
       const zeroPriceItems = donationRows.filter(r => r.price === 0 && r.qty > 0).map(r => r.item);
       if (zeroPriceItems.length > 0) {
@@ -266,13 +284,15 @@ export async function processActivityEvents(
 
       // If current run has no donation/deposit events, recalculate from the
       // donations table to prevent re-runs from zeroing previously correct data
-      if (donationRows.length === 0 || depositRows.filter(r => r.valid).length === 0) {
-        if (donationRows.length === 0 && existing?.id) {
+      const countedDonationRows = donationRows.filter(r => !r.item.startsWith(QUEST_UNCOUNTED_PREFIX));
+      if (countedDonationRows.length === 0 || depositRows.filter(r => r.valid).length === 0) {
+        if (countedDonationRows.length === 0 && existing?.id) {
           const { data: existingDonations } = await supabase
             .from('donations')
             .select('gold_value')
             .eq('daily_log_id', existing.id)
-            .not('item_name', 'like', '[DEPOSIT]%');
+            .not('item_name', 'like', '[DEPOSIT]%')
+            .not('item_name', 'like', '[QUEST-UNCOUNTED]%');
           const recalc = (existingDonations || []).reduce((s: number, d: any) => s + (d.gold_value || 0), 0);
           goldDonatedFinal = recalc > 0 ? recalc : (existing.gold_donated || 0);
         }

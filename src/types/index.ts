@@ -58,7 +58,8 @@ export interface MarketCache {
 export interface ParsedActivity {
   ign: string;
   raids: number;
-  donations: Array<{ item: string; quantity: number }>;
+  /** quest = guild quest hand-in ("Contributed 200 × Yew Log from inventory to “…”") */
+  donations: Array<{ item: string; quantity: number; quest?: boolean }>;
   deposits: Array<{ item: string; quantity: number }>;
 }
 

@@ -1,0 +1,30 @@
+name: Item Catalog Sync
+
+on:
+  schedule:
+    # 10:48 UTC — 20 min before combat enemies sync, 30 min before price cache sync (shares the super admin key)
+    - cron: '48 10 * * *'
+    # 22:48 UTC — second pass so the first full fill (discover + inspect) finishes within a few days
+    - cron: '48 22 * * *'
+  workflow_dispatch:
+
+jobs:
+  sync-items:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Sync item catalog
+        run: |
+          echo "Syncing item catalog..."
+          response=$(curl -s -L -w "\n%{http_code}" -X POST "${{ secrets.SITE_URL }}/api/cron/item-catalog-sync" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            -H "Content-Type: application/json")
+          http_code=$(echo "$response" | tail -1)
+          body=$(echo "$response" | head -n -1)
+          echo "Response: $body"
+          echo "HTTP status: $http_code"
+          if [ "$http_code" != "200" ]; then
+            echo "ERROR: Item catalog sync failed with status $http_code"
+            exit 1
+          fi

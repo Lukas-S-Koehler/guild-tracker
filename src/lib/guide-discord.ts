@@ -9,7 +9,7 @@ import {
   pinChannelMessage,
   postToChannelRich,
 } from '@/lib/discord-api';
-import { GUIDE_SECTIONS, GUIDE_SITE_URL, sectionToDiscord, shortTitle } from '@/lib/game-guide';
+import { GUIDE_PAGES, GUIDE_SECTIONS, GUIDE_SITE_URL, pageHref, sectionHref, sectionToDiscord, shortTitle } from '@/lib/game-guide';
 
 // Published guide = one channel: [index, ...section messages]. IDs persisted so
 // re-publishing edits messages in place (jump links stay valid).
@@ -67,11 +67,21 @@ async function cleanupChannel(channelId: string, botId: string): Promise<number>
   return n;
 }
 
+// One jump link per guide page (a link per section would pass Discord's 2000-char limit);
+// section names listed under it. Each section message carries its own web deep link.
 function buildIndex(guildId: string, channelId: string, firstIds: string[]) {
-  const lines = GUIDE_SECTIONS.map((s, i) => `${s.emoji} **[${shortTitle(s)}](${msgLink(guildId, channelId, firstIds[i])})**`);
+  let i = 0;
+  const lines = GUIDE_PAGES.flatMap((p) => {
+    const first = i;
+    i += p.sections.length;
+    return [
+      `${p.emoji} **[${p.title}](${msgLink(guildId, channelId, firstIds[first])})** · [web](<${GUIDE_SITE_URL}${pageHref(p)}>)`,
+      `-# ${p.sections.map(shortTitle).join(' · ')}`,
+    ];
+  });
   return [
     '# 📖 IdleMMO Guide',
-    '-# Goals, typical paths and tips from the community. Tap a section to jump to it.',
+    '-# Goals, typical paths and tips from the community. Tap a guide to jump to it.',
     '',
     ...lines,
     '',
@@ -120,7 +130,11 @@ export async function publishGuide(guildId: string, channelId: string, botId: st
   let slot = 0;
 
   const blocks = [
-    ...GUIDE_SECTIONS.map((section) => ({ title: section.title, msgs: sectionToDiscord(section, GUIDE_SITE_URL, footer), indexed: true })),
+    ...GUIDE_SECTIONS.map((section) => ({
+      title: section.title,
+      msgs: sectionToDiscord(section, GUIDE_SITE_URL, `-# 🔗 <${GUIDE_SITE_URL}${sectionHref(section.id)}>\n${footer}`),
+      indexed: true,
+    })),
     { title: 'Web version', msgs: [outro], indexed: false },
   ];
 

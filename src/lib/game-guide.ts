@@ -1,25 +1,32 @@
 // IdleMMO general guide content.
 // Single source of truth for the /guide web page AND the Discord copy output.
 // Inline formatting: **bold**, *italic*, [label](url). Keep it Discord-compatible.
+// Pages: /guide (overview, guide-overview.ts), /guide/new-player (this file), deep dives
+// like /guide/pets (guide-pets.ts). Link sections by full path: [x](/guide/pets#pet-loop).
+
+import { PET_SECTIONS, PET_SHEET_URL, BUZZ_PETS_URL } from '@/lib/guide-pets';
+export { PET_SHEET_URL, BUZZ_PETS_URL };
 
 export type GuideBlock =
   | { type: 'p'; text: string }
-  | { type: 'sub'; text: string }
+  /** Subheading. `id` = stable deep-link anchor (/guide/<page>#id); defaults to `<section>-<slug>`. */
+  | { type: 'sub'; text: string; id?: string }
   | { type: 'list'; items: string[]; ordered?: boolean }
   | { type: 'callout'; tone: 'tip' | 'warn' | 'info'; title?: string; text: string }
   | { type: 'table'; head: string[]; rows: string[][] }
   | { type: 'links'; links: { label: string; url: string; note?: string }[] };
 
 export interface GuideSection {
+  /** Stable anchor: /guide/<page>#id. Don't rename, people share these links. */
   id: string;
+  /** Extra interactive content rendered on the web only (Discord gets the blocks). */
+  webExtra?: 'pet-stats';
   emoji: string;
   title: string;
   blurb: string;
   blocks: GuideBlock[];
 }
 
-export const PET_SHEET_URL =
-  'https://docs.google.com/spreadsheets/d/1sceVGy4VlSJ1jVA2E5BOJGHkTJtRJSSjTZqtkkYBHRU/edit?gid=1508925425#gid=1508925425';
 export const DUNGEON_TRACKER_URL = 'https://dungeon-tracker-seven.vercel.app/profile';
 export const GUIDE_SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://guild-tracker-9ys7.vercel.app').replace(/\/$/, '');
 export const ZENITH_URL = 'https://zenith-companion.vercel.app/';
@@ -27,12 +34,11 @@ export const POTIONS_URL = 'https://www.iddlemmotools.com/categories?category=co
 export const ESSENCES_URL = 'https://www.iddlemmotools.com/categories?category=essence_crystals&label=Essence+Crystals';
 export const IDLEMMO_TOOLS_URL = 'https://www.iddlemmotools.com/';
 export const COMPANION_DB_URL = 'https://immo-companion-db.netlify.app/';
-export const BUZZ_PETS_URL = 'https://buzz-pets.vercel.app/';
 export const BOSS_HOUR_URL = 'https://sadbyte.netlify.app/tools/boss-hour';
 export const LOOT_LEDGER_URL = 'https://idlemmo-loot-ledger.idle-toolbox.workers.dev/';
 export const COMBAT_CALC_PATH = '/tools/combat-calculator.html';
 
-export const GUIDE_SECTIONS: GuideSection[] = [
+const NEW_PLAYER_SECTIONS: GuideSection[] = [
   {
     id: 'start',
     emoji: '🧭',
@@ -45,7 +51,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         items: [
           '**Membership Scroll** — top priority. Longer idle time (8h), tax savings, faster power-hunt cooldown and more. Perks are listed in the in-game menu.',
           '**3 active characters** — 1 main (combat) + 2 skilling alts. Every day without your 2nd alt costs you **~50k gold**.',
-          '**Start levelling pets** — cheap white pets on day 1, pet mastery runs in the background while you skill.',
+          '**Start levelling pets** — cheap white pets on day 1, pet mastery runs in the background while you skill. See [Early Pets](/guide/pets#pets-early).',
           '**Skill your main first** — mine coal for 24–48h. Sells instantly for starter gold and gives free **STR / DEF** exp.',
           '**Alts make gold** — most common route: **Fishing + Cooking**. Slow start, most consistent gold maker at max. Cooked food also feeds your combat later.',
           '**Tools for alts** — Premium grade (25% efficiency) is the best gold-per-% value.',
@@ -70,7 +76,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         type: 'list',
         items: [
           'Main + alt mining coal → sell for starter gold',
-          'Buy 1 of each white (Standard) pet, start pet mastery',
+          'Buy 1 of each white (Standard) pet, start the [Pet Loop](/guide/pets#pet-loop)',
           'Join **Dream Angels** (CL 1–40) and do every **guild raid**',
           'Save toward the **Membership Scroll**',
         ],
@@ -80,8 +86,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         type: 'list',
         items: [
           'Alts on Fishing + Cooking with **Premium tools**',
-          'Unlock extra alts with **Museum tokens** (see Characters & Alts)',
-          'Main: gear from market, food + pet ready → start combat',
+          'Unlock extra alts with **Museum tokens** (see [Main & Alts](/guide/new-player#alt-slots))',
+          'Main: stats up from Mining, gear from market, food + pet ready → start combat where you 2-hit',
           'Pet mastery climbing, 7–8 pets working at once',
         ],
       },
@@ -99,10 +105,10 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         type: 'list',
         items: [
-          '**20 green (Premium) pets** for hunting/battling — Wrex & Zephyrix',
+          '**20 green (Premium) pets** for hunting/battling — Wrex & Zephyrix ([Mid-Game Pets](/guide/pets#pets-mid))',
           'Main equipped pet upgraded to **Epic** (Pyroflare or Aerion)',
           'Combat Lv 95 → all World Bosses unlocked',
-          'Find a **League** partner for Red Shards',
+          'Find a **League** partner for [shards](/shards#leagues)',
           'Optional: start a **dungeon** setup (long-term, highest profit)',
         ],
       },
@@ -111,9 +117,34 @@ export const GUIDE_SECTIONS: GuideSection[] = [
   {
     id: 'alts',
     emoji: '👥',
-    title: 'Characters & Alts',
-    blurb: 'More characters = more gold. Unlock them early.',
+    title: 'Main & Alts',
+    blurb: 'One main that fights, alts that make gold for it. Unlock alts early.',
     blocks: [
+      {
+        type: 'table',
+        head: ['', 'Main', 'Alts'],
+        rows: [
+          ['Job', 'Combat: battling, bosses, assaults', 'Skilling for gold, pets, raids'],
+          ['Gold', 'Spends it', 'Earns it'],
+          ['Buys', 'Gear, pets, potions', 'Tools, food ingredients'],
+        ],
+      },
+      {
+        type: 'p',
+        text: 'Usually your **main does combat** and your **alts earn gold** so the main can buy gear, pets and potions.',
+      },
+      { type: 'sub', id: 'main-first', text: 'Your main: skill first, fight later' },
+      {
+        type: 'list',
+        ordered: true,
+        items: [
+          '**Hold off on combat.** Level a skill first, **Mining** recommended: it trains your combat stats (STR / DEF) and the ore sells.',
+          'Higher stats → you can **equip better gear** → you can fight **stronger enemies** → **more exp per hour** once you start.',
+          '**Don\'t waste food:** only fight in areas where you **2-hit** the mobs.',
+          'Not sure where that is? Enter your gear in the [Combat tool](/combat): it shows hits per enemy for every area.',
+        ],
+      },
+      { type: 'sub', id: 'alt-slots', text: 'Unlocking alts' },
       {
         type: 'p',
         text: '**Combat Lv 45** unlocks 1 extra alt. Every other slot comes from **Museum tokens** — aggressive players have all 5 alts in ~2 weeks. Fast token sources:',
@@ -190,7 +221,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       { type: 'sub', text: '🏆 Leagues' },
       {
         type: 'p',
-        text: 'Long-term partners bring **Red Shards** → big gold checks (buy DSS) or potions/skins.',
+        text: 'Long-term partners bring **shards** → big gold checks (buy DSS) or potions/skins. All shard sources: [Shards guide](/shards).',
       },
     ],
   },
@@ -198,79 +229,42 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     id: 'pets',
     emoji: '🐾',
     title: 'Pets',
-    blurb: 'Hands down the best upgrade for your characters and account.',
+    blurb: 'Hands down the best upgrade for your characters and account. Start on day 1.',
     blocks: [
       {
         type: 'list',
         items: [
           '**Equipped pet** → big flat stats on your main',
-          '**Pet squads** → hunt mobs for you (70%+ of what you fight). Pet hunts give **no loot**, but they save you hours of hunting',
-          '**Pet mastery** → more pets out at once',
+          '**Battling pets** → level up and grow **pet mastery** (more pets out at once)',
+          '**Hunting pets** → track mobs for your combat character. No loot, but saves you hours',
         ],
       },
-      {
-        type: 'table',
-        head: ['Pet Mastery', 'Battle', 'Hunt'],
-        rows: [
-          ['Lv 1', '2 pets', '—'],
-          ['Lv 100', '10 pets', '10 pets'],
-        ],
-      },
-      { type: 'sub', text: 'Pet grades & best picks' },
-      {
-        type: 'table',
-        head: ['Grade', 'Power', 'Best hunter', 'Best fighter'],
-        rows: [
-          ['Standard', '30', 'Whiskers', 'any'],
-          ['Refined', '70', 'Shadowscale', 'Aquarion'],
-          ['Premium', '100', 'Wrex', 'Fangor'],
-          ['Event', '110', '—', '—'],
-          ['Epic', '130', 'Vulpina', 'Solarix'],
-          ['Legendary', '150', 'Scalethorn', 'Scalethorn'],
-          ['Mythic', '200', 'all ~equal', 'all ~equal'],
-        ],
-      },
-      {
-        type: 'p',
-        text: 'Eggs mostly come from **World Bosses**. Two Mythics are also sold at the **Celestial Exchange** merchant.',
-      },
-      {
-        type: 'callout',
-        tone: 'tip',
-        title: '2 Premium = 1 Mythic',
-        text: 'For hunting/pet battles a full stack of 20 Premium pets beats a single Legendary.',
-      },
-      { type: 'sub', text: 'Getting started' },
+      { type: 'sub', text: 'Day 1' },
       {
         type: 'list',
         ordered: true,
         items: [
           'Buy 1 of each **Standard (white)** pet (~1,200–1,300 gold each) and hatch them.',
-          'Go to **Bluebell Hollow**, send them to battle.',
-          'When back → send to **sleep**, wait ~30s, cancel sleep.',
-          'Send them to hunt → sleep again on return. Repeat.',
-          'At pet Lv 8 move to **Whispering Woods** and repeat.',
+          'Go to **Bluebell Hollow** and run the [Pet Loop](/guide/pets#pet-loop): battle → sleep ~10s → hunt → sleep.',
+          'At pet Lv 8 move to **Whispering Woods**.',
         ],
       },
       {
-        type: 'list',
-        items: [
-          'Low on food? Pets regain health by **sleeping** — battle, then sleep.',
-          'Use a non-working alt to teleport around and train pets for others.',
-          'Each alt: **13–14 pets** for fast mastery, keep 1 slot free for trades. PM 50 in 2–3 days.',
-          'Buy an extra **pet slot (250 tokens)** on your pet-trainer alt. Beastmaster class not required.',
-        ],
+        type: 'callout',
+        tone: 'info',
+        title: 'Battle uses HP, hunt uses stamina',
+        text: 'That is why one group can battle and then hunt straight after. Feeding pets costs too much gold: get more pets instead.',
       },
-      { type: 'sub', text: 'Upgrade path' },
+      { type: 'sub', text: 'Where you are heading' },
       {
         type: 'list',
         items: [
-          '**Refined pets** on your main — great value once Membership + tools are done',
-          '**Goal: 20 Premium pets** — Wrex & Zephyrix (best price/performance)',
-          '**Main equipped pet → Epic:** Pyroflare (budget: Attack + Speed) or Aerion (same + more extra stats)',
+          '**Early:** Standard + Refined pets for pet mastery and the Museum',
+          '**Mid:** ~20 Premiums (Wrex & Zephyrix), main\'s equipped pet → Epic',
+          '**Endgame:** strong hunters (Vulpina) on your combat character',
         ],
       },
-      { type: 'links', links: [{ label: 'The great big pet sheet', url: PET_SHEET_URL }] },
+      { type: 'links', links: [{ label: '🐾 Pets In Depth', url: '/guide/pets', note: 'mechanics, full plans, every pet\'s stats' }] },
     ],
   },
   {
@@ -357,7 +351,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         items: [
           '🥊 **Core stats** — STR, DEF, DEX, SPEED (mining gives STR/DEF)',
           '🐾 **Equipped pet** — extra flat stats',
-          '🏹 **Pet squad** — tracks mobs for you',
+          '🏹 **Pet squad** — tracks mobs for you ([Endgame Pets](/guide/pets#pets-end))',
           '🧪 **Consumables** — cooked food + battle potions',
         ],
       },
@@ -397,8 +391,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         type: 'callout',
         tone: 'tip',
-        title: 'The 2–3 hit rule',
-        text: 'Farm maps where you kill every mob in 2–3 hits. Rushing new maps = food costs eat your profit. Watch exp/s, profit and consumables spent.',
+        title: 'The 2-hit rule',
+        text: 'Farm areas where you kill every mob in **2 hits**. Rushing new maps = food costs eat your profit. Enter your gear in the [Combat tool](/combat) to see where you 2-hit. Watch exp/s, profit and consumables spent.',
       },
       {
         type: 'callout',
@@ -408,7 +402,10 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         type: 'links',
-        links: [{ label: 'Combat Calculator', url: COMBAT_CALC_PATH, note: 'check hits-to-kill before moving maps' }],
+        links: [
+          { label: 'Combat tool', url: '/combat', note: 'enter your gear, see where you 2-hit' },
+          { label: 'Combat Calculator', url: COMBAT_CALC_PATH, note: 'Citadel hits-to-kill & damage' },
+        ],
       },
     ],
   },
@@ -595,7 +592,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         items: [
           'Join early — older players help with advice, gear and pet eggs.',
           '**Share your goals** with guildies — they\'ll help you get there faster and skip rookie mistakes.',
-          'Leagues: find long-term partners for Red Shards.',
+          'Leagues: find long-term partners for [shards](/shards#leagues).',
           'Being kind and active is a skill too. 🌟',
         ],
       },
@@ -611,6 +608,32 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     ],
   },
   {
+    id: 'your-goal',
+    emoji: '🎯',
+    title: 'What Next — Pick Your Goal',
+    blurb: 'Everything above is general first tips. Now find what you enjoy.',
+    blocks: [
+      {
+        type: 'p',
+        text: 'The tips in this guide help **everyone** while they explore the game and figure out what they want from it. There is no single right way to play. Common goals:',
+      },
+      {
+        type: 'list',
+        items: [
+          '📈 **Skills & leaderboards**: max skills and climb the rankings.',
+          '⚔️ **Battling & assaulting**: fight with your guild to conquer areas and amass exp.',
+          '🐾 **Collecting**: every pet, skin and Museum milestone. See [Pets In Depth](/guide/pets).',
+          '💰 **Gold & trading**: skilling, dungeons, the market.',
+          '🏆 **Leagues & shards**: compete with a party. See [Shards](/shards).',
+        ],
+      },
+      {
+        type: 'p',
+        text: 'Not sure yet? Ask in your guild chat. Older players are happy to help you plan.',
+      },
+    ],
+  },
+  {
     id: 'links',
     emoji: '🔗',
     title: 'Tools & Links',
@@ -620,6 +643,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         type: 'links',
         links: [
+          { label: 'Combat tool', url: '/combat', note: 'your gear → hits per enemy in every area' },
           { label: 'Combat Calculator', url: COMBAT_CALC_PATH, note: 'hits-to-kill & damage estimates' },
           { label: 'Assault Guide', url: '/assault/guide', note: 'conquest planning' },
           { label: 'Pet sheet', url: PET_SHEET_URL, note: 'every pet number' },
@@ -647,6 +671,77 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     ],
   },
 ];
+
+export interface GuidePage {
+  slug: string; // /guide/<slug>
+  emoji: string;
+  title: string;
+  blurb: string;
+  kind: 'new-player' | 'deep-dive' | 'reference';
+  sections: GuideSection[];
+}
+
+const byId = (ids: string[], list: GuideSection[]) =>
+  ids.map((id) => {
+    const s = list.find((x) => x.id === id);
+    if (!s) throw new Error(`guide section ${id} missing`);
+    return s;
+  });
+
+/** New player guide order. */
+const NEW_PLAYER_ORDER = [
+  'start', 'roadmap', 'alts', 'pets', 'gold', 'raids', 'combat', 'world-bosses',
+  'boosts', 'buffs', 'villages', 'dream-guilds', 'guild', 'your-goal',
+];
+
+export const GUIDE_PAGES: GuidePage[] = [
+  {
+    slug: 'new-player',
+    emoji: '🧭',
+    title: 'New Player Guide',
+    blurb: 'Goals, typical paths and the stuff people wish they knew earlier.',
+    kind: 'new-player',
+    sections: byId(NEW_PLAYER_ORDER, NEW_PLAYER_SECTIONS),
+  },
+  {
+    slug: 'pets',
+    emoji: '🐾',
+    title: 'Pets In Depth',
+    blurb: 'Mechanics, the pet loop, early / mid / endgame plans and every pet\'s stats.',
+    kind: 'deep-dive',
+    sections: PET_SECTIONS,
+  },
+  {
+    slug: 'tools',
+    emoji: '🔗',
+    title: 'Tools & Links',
+    blurb: 'Dream tools and community tools worth bookmarking.',
+    kind: 'reference',
+    sections: byId(['links'], NEW_PLAYER_SECTIONS),
+  },
+];
+
+/** In-depth guides with their own route (interactive tools inside). Shown in the guide tabs + overview, not published to Discord here. */
+export const EXTRA_DEEP_DIVES: { href: string; emoji: string; title: string; tab: string; blurb: string }[] = [
+  { href: '/shards', emoji: '💎', title: 'Shards In Depth', tab: 'Shards', blurb: 'Every shard source, what shards are worth, daily quest checker, dungeon and story costs.' },
+  { href: '/guild-guide', emoji: '🏰', title: 'Guilds In Depth', tab: 'Guilds', blurb: 'What a guild offers, what counts for your daily, and what matters most.' },
+];
+
+export const guidePage = (slug: string) => GUIDE_PAGES.find((p) => p.slug === slug);
+export const pageHref = (p: GuidePage) => `/guide/${p.slug}`;
+
+/** All sections in publish order (Discord). */
+export const GUIDE_SECTIONS: GuideSection[] = GUIDE_PAGES.flatMap((p) => p.sections);
+
+/** Web link for a section, e.g. /guide/pets#pet-loop. */
+export function sectionHref(id: string) {
+  const p = GUIDE_PAGES.find((pg) => pg.sections.some((s) => s.id === id));
+  return p ? `${pageHref(p)}#${id}` : `/guide#${id}`;
+}
+
+/** Anchor for a subheading. */
+export const subAnchor = (sectionId: string, b: { text: string; id?: string }) =>
+  b.id ?? `${sectionId}-${b.text.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 
 // ---------- Discord serialization ----------
 

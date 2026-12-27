@@ -49,6 +49,7 @@ interface GuildSettings {
   requirement_period: 'daily' | 'weekly';
   weekly_donation_requirement: number;
   deposits_only: boolean;
+  count_quest_contributions: boolean;
   overflow_enabled: boolean;
   overflow_limit: number;
   /** Raid keys from src/lib/raids.ts. Empty = default (raid matching min level). */
@@ -99,6 +100,7 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAc
     requirement_period: 'daily',
     weekly_donation_requirement: 35000,
     deposits_only: false,
+    count_quest_contributions: false,
     overflow_enabled: true,
     overflow_limit: 10000,
     raids: [],
@@ -136,6 +138,7 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAc
             requirement_period: data.settings?.requirement_period ?? 'daily',
             weekly_donation_requirement: data.settings?.weekly_donation_requirement ?? 35000,
             deposits_only: data.settings?.deposits_only ?? false,
+            count_quest_contributions: data.settings?.count_quest_contributions === true,
             overflow_enabled: data.settings?.overflow_enabled ?? true,
             overflow_limit: data.settings?.overflow_limit ?? 10000,
             raids: Array.isArray(data.settings?.raids) ? data.settings.raids : [],
@@ -195,6 +198,7 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAc
             requirement_period: settings.requirement_period,
             weekly_donation_requirement: settings.weekly_donation_requirement,
             deposits_only: settings.deposits_only,
+            count_quest_contributions: settings.count_quest_contributions,
             overflow_enabled: settings.overflow_enabled,
             overflow_limit: settings.overflow_limit,
             raids: settings.raids,
@@ -280,6 +284,12 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAc
             )}
           </div>
           {weekly && <Check2 checked={settings.deposits_only} onChange={(v) => set('deposits_only', v)} label="Stockpile deposits only (no challenge donations)" />}
+          <Check2
+            checked={settings.count_quest_contributions}
+            onChange={(v) => set('count_quest_contributions', v)}
+            label="Count guild quest hand-ins"
+            hint="Off (default): only stockpile deposits and challenges count; leaders fill quests from the stockpile. Items used from the stockpile never count."
+          />
           <Check2
             checked={settings.overflow_enabled}
             onChange={(v) => set('overflow_enabled', v)}

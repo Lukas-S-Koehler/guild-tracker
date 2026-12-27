@@ -141,7 +141,7 @@ const TABS: HubTab[] = [
     id: 'system', label: 'System', icon: Server, access: 'SUPER',
     subs: [
       { id: 'data', label: 'Data management', access: 'SUPER', render: () => <DataManagementPanel /> },
-      { id: 'prices', label: 'Price cache', access: 'SUPER', render: () => <PriceCachePanel /> },
+      { id: 'prices', label: 'Prices', access: 'SUPER', render: () => <PriceCachePanel /> },
       { id: 'pets', label: 'Pets', access: 'SUPER', render: () => <PetsPanel /> },
     ],
   },

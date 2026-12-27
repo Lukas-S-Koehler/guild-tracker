@@ -12,6 +12,7 @@ import ProtectedRoute from '@/components/ProtectedRoute';
 import { formatGold } from '@/lib/utils';
 import CronCountdown from '@/components/CronCountdown';
 import type { OverviewResponse, OverviewMember } from '@/app/api/overview/route';
+import { contributionCounted, contributionItem, contributionKind, questNote } from '@/lib/contributions';
 
 function getWarningBadge(level: string | null): string {
   switch (level) {
@@ -136,8 +137,9 @@ function CellDetail({ colKey, period, data, ign, memberId, guildId }: CellDetail
       .finally(() => setLoadingDonations(false));
   }, [colKey, memberId, guildId, period]);
 
-  const regularDonations = donations?.filter(d => !d.item_name.startsWith('[DEPOSIT]')) ?? [];
-  const deposits = donations?.filter(d => d.item_name.startsWith('[DEPOSIT]')) ?? [];
+  const regularDonations = donations?.filter(d => contributionKind(d.item_name) === 'challenge') ?? [];
+  const questDonations = donations?.filter(d => contributionKind(d.item_name) === 'quest') ?? [];
+  const deposits = donations?.filter(d => contributionKind(d.item_name) === 'deposit') ?? [];
 
   return (
     <div className="space-y-2 min-w-[240px]">
@@ -188,7 +190,7 @@ function CellDetail({ colKey, period, data, ign, memberId, guildId }: CellDetail
           <div className="flex justify-center pt-1">
             <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
           </div>
-        ) : (regularDonations.length > 0 || deposits.length > 0) ? (
+        ) : (regularDonations.length > 0 || questDonations.length > 0 || deposits.length > 0) ? (
           <div className="pt-2 border-t space-y-2">
             {regularDonations.length > 0 && (
               <div className="space-y-1">
@@ -201,12 +203,24 @@ function CellDetail({ colKey, period, data, ign, memberId, guildId }: CellDetail
                 ))}
               </div>
             )}
+            {questDonations.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-foreground">Guild Quests</p>
+                <p className="text-[10px] text-muted-foreground">{questNote(questDonations.some(d => contributionCounted(d.item_name)))}</p>
+                {questDonations.map((d, i) => (
+                  <div key={i} className="flex justify-between gap-4 text-xs text-muted-foreground">
+                    <span>{contributionItem(d.item_name)} ×{d.quantity}</span>
+                    <span>{formatGold(d.gold_value)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             {deposits.length > 0 && (
               <div className="space-y-1">
                 <p className="text-xs font-medium text-foreground">Guild Hall Deposits</p>
                 {deposits.map((d, i) => (
                   <div key={i} className="flex justify-between gap-4 text-xs text-muted-foreground">
-                    <span>{d.item_name.replace('[DEPOSIT] ', '')} ×{d.quantity}</span>
+                    <span>{contributionItem(d.item_name)} ×{d.quantity}</span>
                     <span className="font-medium text-foreground">{formatGold(d.gold_value)}</span>
                   </div>
                 ))}

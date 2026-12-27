@@ -1,4 +1,5 @@
 import type { ParsedActivity } from '@/types';
+import { isQuestContributionEvent, isStockpileQuestEvent } from '@/lib/contributions';
 
 export interface ParseResult {
   members: Record<string, ParsedActivity>;
@@ -13,6 +14,8 @@ export interface ParseResult {
  * 1d
  * * Username
  * Contributed 100 Item Name
+ * Contributed 200 × Yew Log from inventory to “Quest name”.   (guild quest)
+ * Used 1 × Yew Log from the stockpile for “Quest name”.         (ignored: never activity)
  * 2h
  */
 export function parseActivityLog(text: string): ParseResult {
@@ -45,7 +48,7 @@ export function parseActivityLog(text: string): ParseResult {
 
     // Heuristic: if line is followed by an action, treat it as username
     const next = (lines[i + 1] ?? '').trim();
-    const nextIsAction = raidRe.test(next) || contributedRe.test(next) || depositedRe.test(next);
+    const nextIsAction = raidRe.test(next) || contributedRe.test(next) || depositedRe.test(next) || isStockpileQuestEvent('', next);
 
     if (looksLikeStarUser || nextIsAction) {
       // username line
@@ -60,12 +63,15 @@ export function parseActivityLog(text: string): ParseResult {
     // If we reach here and currentMember is null, try to infer: if line itself is an action, skip
     if (!currentMember) {
       // If this line itself is an action but no username above, skip
-      if (raidRe.test(line) || contributedRe.test(line) || depositedRe.test(line)) continue;
+      if (raidRe.test(line) || contributedRe.test(line) || depositedRe.test(line) || isStockpileQuestEvent('', line)) continue;
       // Otherwise treat as a username fallback
       currentMember = line;
       if (!members[currentMember]) members[currentMember] = { ign: currentMember, raids: 0, donations: [], deposits: [] };
       continue;
     }
+
+    // using stockpile items for a guild quest is never activity
+    if (isStockpileQuestEvent('', line)) continue;
 
     // handle raid
     if (raidRe.test(line)) {
@@ -79,6 +85,11 @@ export function parseActivityLog(text: string): ParseResult {
       const qty = parseInt(m[1].replace(/,/g, ''), 10) || 0;
       let item = m[2].trim();
       item = item.replace(/__|[*]{1,2}/g, '').trim();
+      if (isQuestContributionEvent('', line)) {
+        item = item.replace(/^×\s*/, '').replace(/\s+from\s+.+$/i, '').replace(/\s+to\s+[“"].*$/, '').trim();
+        members[currentMember].donations.push({ item, quantity: qty, quest: true });
+        continue;
+      }
       members[currentMember].donations.push({ item, quantity: qty });
       continue;
     }

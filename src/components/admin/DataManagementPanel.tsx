@@ -238,7 +238,7 @@ export default function DataManagementContent() {
         <h2 className="text-lg font-semibold">🗂️ Data Management</h2>
         <p className="text-muted-foreground">View, edit, and delete activity logs and challenges across all guilds</p>
         <p className="text-xs text-muted-foreground mt-1">
-          Note: Members meet requirements by reaching the configured total gold (challenge donations + valid guild hall deposits).
+          Note: Members meet requirements by reaching the configured total gold (challenge donations + valid guild hall deposits, + guild quest hand-ins if the guild counts them).
         </p>
       </div>
 

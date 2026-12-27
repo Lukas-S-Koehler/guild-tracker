@@ -1,138 +1,123 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Loader2, RefreshCw, Trash2, Package, Clock, CheckCircle, AlertCircle } from 'lucide-react';
+import { Loader2, RefreshCw, Package, CheckCircle, AlertCircle, Square } from 'lucide-react';
 import { useApiClient } from '@/lib/api-client';
 import { useAuth } from '@/contexts/AuthContext';
+import type { PriceOverviewRow } from '@/lib/price-overview';
+import ItemCatalogCard from './ItemCatalogCard';
+import PriceOverview from './PriceOverview';
 
-interface CacheEntry {
-  item_name: string;
-  item_id: string | null;
-  price: number;
-  cached_at: string;
-}
-
-function formatAge(cached_at: string): { label: string; color: string } {
-  const ageMs = Date.now() - new Date(cached_at).getTime();
-  const ageDays = ageMs / (1000 * 60 * 60 * 24);
-  const ageHours = ageMs / (1000 * 60 * 60);
-
-  if (ageHours < 1) {
-    return { label: 'Just now', color: 'text-green-500' };
-  } else if (ageHours < 24) {
-    return { label: `${Math.floor(ageHours)}h ago`, color: 'text-green-500' };
-  } else if (ageDays < 7) {
-    return { label: `${Math.floor(ageDays)}d ago`, color: 'text-yellow-500' };
-  } else {
-    return { label: `${Math.floor(ageDays)}d ago`, color: 'text-red-500' };
-  }
-}
-
-function formatPrice(price: number): string {
-  if (price >= 1_000_000) return `${(price / 1_000_000).toFixed(1)}M`;
-  if (price >= 1_000) return `${(price / 1_000).toFixed(1)}K`;
-  return price.toLocaleString();
-}
+const STALE_MS = 7 * 86400_000;
 
 export default function PriceCacheContent() {
   const api = useApiClient();
   const { isSuperAdmin } = useAuth();
-  const [entries, setEntries] = useState<CacheEntry[]>([]);
+  const [rows, setRows] = useState<PriceOverviewRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [syncingAll, setSyncingAll] = useState(false);
-  const [seedingPotions, setSeedingPotions] = useState(false);
-  const [syncing, setSyncing] = useState<Set<string>>(new Set());
-  const [deleting, setDeleting] = useState<Set<string>>(new Set());
+  const [syncPass, setSyncPass] = useState(0);
+  const [seeding, setSeeding] = useState(false);
+  const [busy, setBusy] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const stopRef = useRef(false);
 
-  const loadEntries = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const res = await api.get('/api/price-cache');
       const data = await res.json();
-      setEntries(data.items ?? []);
-    } catch {
-      setMessage({ type: 'error', text: 'Failed to load cache entries.' });
+      if (!res.ok) throw new Error(data.error);
+      setRows(data.rows ?? []);
+      if (data.catalogMissing) setMessage({ type: 'error', text: 'Item catalog table missing: run database/item-catalog.sql. Showing price rows only.' });
+    } catch (e) {
+      setMessage({ type: 'error', text: `Failed to load prices${e instanceof Error && e.message ? `: ${e.message}` : ''}.` });
     } finally {
       setLoading(false);
     }
   }, [api]);
 
-  useEffect(() => {
-    loadEntries();
-  }, [loadEntries]);
+  useEffect(() => { load(); }, [load]);
 
-  async function syncItem(item_name: string) {
-    setSyncing((prev) => new Set(prev).add(item_name));
+  const mark = (key: string, on: boolean) => setBusy(prev => { const s = new Set(prev); if (on) s.add(key); else s.delete(key); return s; });
+
+  async function priceRow(r: PriceOverviewRow, track = false) {
+    mark(r.key, true);
     try {
-      const res = await api.post('/api/price-cache', { item_name });
+      const body = r.hashed_id && (track || !r.cache_name) ? { hashed_id: r.hashed_id } : { item_name: r.cache_name ?? r.name };
+      const res = await api.post('/api/price-cache', body);
       const data = await res.json();
-      if (data.updated > 0 && data.item) {
-        setEntries((prev) =>
-          prev.map((e) => e.item_name === item_name ? data.item : e)
-        );
-        setMessage({ type: 'success', text: `Updated price for ${item_name}.` });
-      } else {
-        setMessage({ type: 'error', text: `Price lookup returned 0 for ${item_name}.` });
-      }
+      if (data.error) setMessage({ type: 'error', text: `${r.name}: ${data.error}` });
+      else if (data.updated > 0) setMessage({ type: 'success', text: `${r.name}: ${data.price.toLocaleString()} g (${data.source})${track ? ', now tracked daily' : ''}.` });
+      else setMessage({ type: 'error', text: `${r.name}: no market price found${track ? ' (tracked anyway, the daily sync keeps trying)' : ''}.` });
+      await load(true);
     } catch {
-      setMessage({ type: 'error', text: `Failed to sync ${item_name}.` });
+      setMessage({ type: 'error', text: `Failed to price ${r.name}.` });
     } finally {
-      setSyncing((prev) => { const s = new Set(prev); s.delete(item_name); return s; });
+      mark(r.key, false);
     }
   }
 
-  async function deleteItem(item_name: string) {
-    setDeleting((prev) => new Set(prev).add(item_name));
+  async function untrack(r: PriceOverviewRow) {
+    if (!r.cache_name) return;
+    mark(r.key, true);
     try {
       await api.fetch('/api/price-cache', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ item_name }),
+        body: JSON.stringify({ item_name: r.cache_name }),
       });
-      setEntries((prev) => prev.filter((e) => e.item_name !== item_name));
-      setMessage({ type: 'success', text: `Deleted ${item_name} from cache.` });
+      setMessage({ type: 'success', text: `Stopped tracking ${r.name}. Features that need it re-add it on the next sync.` });
+      await load(true);
     } catch {
-      setMessage({ type: 'error', text: `Failed to delete ${item_name}.` });
+      setMessage({ type: 'error', text: `Failed to untrack ${r.name}.` });
     } finally {
-      setDeleting((prev) => { const s = new Set(prev); s.delete(item_name); return s; });
+      mark(r.key, false);
     }
   }
 
-  async function seedPotions() {
-    setSeedingPotions(true);
+  async function seed() {
+    setSeeding(true);
     setMessage(null);
     try {
       const res = await api.post('/api/price-cache', { seed_potions: true });
       const data = await res.json();
-      setMessage({ type: 'success', text: `Seeded ${data.seeded} new potion rows (${data.total} total).` });
-      await loadEntries();
+      setMessage({ type: 'success', text: `Added ${data.seeded} missing names (${data.total} tracked).` });
+      await load(true);
     } catch {
-      setMessage({ type: 'error', text: 'Seed potions failed.' });
+      setMessage({ type: 'error', text: 'Seeding failed.' });
     } finally {
-      setSeedingPotions(false);
+      setSeeding(false);
     }
   }
 
+  /** Budgeted passes (~4 min each, stalest first), continued until nothing is left or Stop. */
   async function syncAll() {
-    setSyncingAll(true);
+    stopRef.current = false;
     setMessage(null);
-    try {
-      const res = await api.post('/api/price-cache', { sync_all: true });
-      const data = await res.json();
-      setMessage({
-        type: data.failed?.length > 0 ? 'error' : 'success',
-        text: `Updated ${data.updated} items. Failed: ${data.failed?.length ?? 0}.`,
-      });
-      await loadEntries();
-    } catch {
-      setMessage({ type: 'error', text: 'Sync all failed.' });
-    } finally {
-      setSyncingAll(false);
+    let updated = 0;
+    let failed = 0;
+    for (let i = 1; !stopRef.current; i++) {
+      setSyncPass(i);
+      try {
+        const res = await api.post('/api/price-cache', { sync_all: true });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        updated += data.updated;
+        failed += data.failed?.length ?? 0;
+        setMessage({
+          type: 'success',
+          text: `Pass ${i}: ${data.processed}/${data.total} checked (${data.pricedByCatalogId} by catalog id). Total so far: ${updated} priced, ${failed} without price.${data.partial ? ' Continuing…' : ' Done.'}`,
+        });
+        await load(true);
+        if (!data.partial) break;
+      } catch (e) {
+        setMessage({ type: 'error', text: `Sync failed: ${e instanceof Error ? e.message : 'request failed'}` });
+        break;
+      }
     }
+    setSyncPass(0);
   }
 
   if (!isSuperAdmin) {
@@ -147,33 +132,37 @@ export default function PriceCacheContent() {
     );
   }
 
-  const oldest = entries.length > 0 ? entries[0].cached_at : null;
-  const newest = entries.length > 0 ? entries[entries.length - 1].cached_at : null;
-  const staleCount = entries.filter((e) => {
-    const ageDays = (Date.now() - new Date(e.cached_at).getTime()) / (1000 * 60 * 60 * 24);
-    return ageDays >= 7;
-  }).length;
+  const priced = rows.filter(r => r.price !== null).length;
+  const tracked = rows.filter(r => r.cache_name).length;
+  const stale = rows.filter(r => r.price !== null && r.priced_at && Date.now() - new Date(r.priced_at).getTime() >= STALE_MS).length;
+  const orphans = rows.filter(r => r.hashed_id === null).length;
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Price Cache</h2>
-          <p className="text-muted-foreground text-sm">IdleMMO item price cache management</p>
+          <h2 className="text-lg font-semibold">Prices</h2>
+          <p className="text-muted-foreground text-sm">Item catalog + market prices. Daily sync 11:18 UTC.</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={loadEntries} disabled={loading}>
+          <Button variant="outline" size="sm" onClick={() => load()} disabled={loading}>
             <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
             Reload
           </Button>
-          <Button variant="outline" size="sm" onClick={seedPotions} disabled={seedingPotions || loading}>
-            {seedingPotions ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Package className="h-4 w-4 mr-2" />}
-            Seed Potions
+          <Button variant="outline" size="sm" onClick={seed} disabled={seeding || loading} title="Add every name other features need (potions, gear, hunting, shard shop)">
+            {seeding ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Package className="h-4 w-4 mr-2" />}
+            Seed tracked
           </Button>
-          <Button onClick={syncAll} disabled={syncingAll || loading}>
-            {syncingAll ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}
-            Sync All
-          </Button>
+          {syncPass > 0 ? (
+            <Button variant="destructive" onClick={() => { stopRef.current = true; }}>
+              <Square className="h-4 w-4 mr-2" /> Stop after pass {syncPass}
+            </Button>
+          ) : (
+            <Button onClick={syncAll} disabled={loading} title="Re-price every tracked item, stalest first, ~4 min per pass">
+              <RefreshCw className="h-4 w-4 mr-2" />
+              Sync all
+            </Button>
+          )}
         </div>
       </div>
 
@@ -181,135 +170,44 @@ export default function PriceCacheContent() {
         <div className={`flex items-center gap-2 p-3 rounded-md text-sm ${message.type === 'success' ? 'bg-green-500/10 text-green-500 border border-green-500/20' : 'bg-red-500/10 text-red-500 border border-red-500/20'}`}>
           {message.type === 'success' ? <CheckCircle className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
           {message.text}
+          {syncPass > 0 && <Loader2 className="h-4 w-4 ml-auto animate-spin" />}
         </div>
       )}
 
-      {/* Summary cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-2">
-              <Package className="h-4 w-4 text-muted-foreground" />
-              <span className="text-sm text-muted-foreground">Total Items</span>
-            </div>
-            <p className="text-2xl font-bold mt-1">{entries.length}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 text-red-500" />
-              <span className="text-sm text-muted-foreground">Stale (&gt;7d)</span>
-            </div>
-            <p className="text-2xl font-bold mt-1 text-red-500">{staleCount}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-2">
-              <Clock className="h-4 w-4 text-muted-foreground" />
-              <span className="text-sm text-muted-foreground">Oldest</span>
-            </div>
-            <p className="text-sm font-medium mt-1">
-              {oldest ? formatAge(oldest).label : '—'}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-2">
-              <CheckCircle className="h-4 w-4 text-green-500" />
-              <span className="text-sm text-muted-foreground">Newest</span>
-            </div>
-            <p className="text-sm font-medium mt-1">
-              {newest ? formatAge(newest).label : '—'}
-            </p>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        {[
+          ['Items', rows.length - orphans, ''],
+          ['With price', priced, 'text-green-500'],
+          ['Tracked daily', tracked, ''],
+          ['Stale (>7d)', stale, stale ? 'text-red-500' : ''],
+          ['Not in catalog', orphans, orphans ? 'text-yellow-500' : ''],
+        ].map(([label, val, color]) => (
+          <Card key={label as string}>
+            <CardContent className="pt-4">
+              <div className="text-xs text-muted-foreground">{label}</div>
+              <p className={`text-2xl font-bold mt-1 tabular-nums ${color}`}>{(val as number).toLocaleString()}</p>
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
-      {/* Cache table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Cached Items</CardTitle>
-          <CardDescription>Sorted stalest first. Red = &gt;7 days, yellow = 1–7 days, green = &lt;1 day.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <div className="flex justify-center py-12">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : entries.length === 0 ? (
-            <p className="text-muted-foreground text-sm py-6 text-center">No cached items found.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b text-muted-foreground">
-                    <th className="text-left py-2 pr-4 font-medium">Item</th>
-                    <th className="text-left py-2 pr-4 font-medium">Item ID</th>
-                    <th className="text-right py-2 pr-4 font-medium">Price</th>
-                    <th className="text-left py-2 pr-4 font-medium">Cached At</th>
-                    <th className="text-left py-2 pr-4 font-medium">Age</th>
-                    <th className="text-right py-2 font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {entries.map((entry) => {
-                    const age = formatAge(entry.cached_at);
-                    const isSyncingThis = syncing.has(entry.item_name);
-                    const isDeletingThis = deleting.has(entry.item_name);
-                    return (
-                      <tr key={entry.item_name} className="border-b last:border-0 hover:bg-muted/30">
-                        <td className="py-2 pr-4 font-medium capitalize">{entry.item_name}</td>
-                        <td className="py-2 pr-4 text-muted-foreground font-mono text-xs">
-                          {entry.item_id ? (
-                            <span title={entry.item_id}>{entry.item_id.slice(0, 12)}…</span>
-                          ) : (
-                            <span className="italic">none</span>
-                          )}
-                        </td>
-                        <td className="py-2 pr-4 text-right tabular-nums">
-                          {formatPrice(entry.price)} g
-                        </td>
-                        <td className="py-2 pr-4 text-muted-foreground">
-                          {new Date(entry.cached_at).toLocaleDateString()} {new Date(entry.cached_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </td>
-                        <td className={`py-2 pr-4 font-medium ${age.color}`}>
-                          {age.label}
-                        </td>
-                        <td className="py-2 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => syncItem(entry.item_name)}
-                              disabled={isSyncingThis || isDeletingThis || syncingAll}
-                              title="Sync price"
-                            >
-                              {isSyncingThis ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => deleteItem(entry.item_name)}
-                              disabled={isSyncingThis || isDeletingThis || syncingAll}
-                              title="Delete from cache"
-                              className="text-red-500 hover:text-red-600"
-                            >
-                              {isDeletingThis ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <PriceOverview
+        rows={rows}
+        loading={loading}
+        busy={busy}
+        onPrice={r => priceRow(r)}
+        onTrack={r => priceRow(r, true)}
+        onUntrack={untrack}
+      />
+
+      <details className="group">
+        <summary className="cursor-pointer select-none text-sm font-medium text-muted-foreground hover:text-foreground">
+          Item catalog sync
+        </summary>
+        <div className="mt-3">
+          <ItemCatalogCard onSynced={() => load(true)} />
+        </div>
+      </details>
     </div>
   );
 }

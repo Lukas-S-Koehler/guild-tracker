@@ -59,7 +59,8 @@ export function bowBlocker(bow: HuntingBow, combatLevel: number, dexterity: numb
  */
 export type EggPricing = { kind: 'market' } | { kind: 'fixed'; estimate: number } | { kind: 'none' };
 
-export const MYTHIC_EGG_ESTIMATE = 20_000_000;
+/** Mythic pets never trade; ~18M is a realistic value (user, 2026-12-18). Also the shard-shop mythic pet benchmark. */
+export const MYTHIC_EGG_ESTIMATE = 18_000_000;
 
 export const PET_EGGS: Record<string, EggPricing> = {
   Aquastar: { kind: 'market' }, Fluffy: { kind: 'market' }, Leafy: { kind: 'market' },

@@ -45,6 +45,40 @@ interface SearchItem {
   vendor_price: number;
 }
 
+export interface ItemPrice { price: number; itemId: string | null; source: 'sales' | 'history' | 'vendor' | 'none' }
+
+export interface ItemSearchHit {
+  hashed_id: string;
+  name: string;
+  description?: string | null;
+  image_url?: string | null;
+  type?: string | null;
+  quality?: string | null;
+  vendor_price?: number | null;
+}
+
+export interface ItemSearchPage {
+  items?: ItemSearchHit[];
+  pagination?: { current_page?: number; last_page?: number; per_page?: number; total?: number };
+}
+
+export interface ItemInspect extends ItemSearchHit {
+  is_tradeable?: boolean;
+  max_tier?: number | null;
+  stats?: Record<string, number> | null;
+  tier_modifiers?: Record<string, number> | null;
+  effects?: Array<{ attribute: string; target: string; value: number; value_type: string }> | null;
+  chest_drops?: Array<{ hashed_item_id: string; item_name: string; quantity: number; chance: number | null }> | null;
+  where_to_find?: unknown;
+  recipe?: {
+    skill: string;
+    level_required: number;
+    max_uses: number | null;
+    materials: Array<{ quantity: number; item_name: string; hashed_item_id: string }>;
+    result: { item_name: string; hashed_item_id: string };
+  } | null;
+}
+
 interface MarketSale {
   price_per_item: number;
   quantity: number;
@@ -150,6 +184,17 @@ export interface GuildHallResponse {
   endpoint_updates_at: string;
 }
 
+export interface IdleMMODungeon {
+  id: number;
+  name: string;
+  level_required: number;
+  difficulty?: string;
+  length?: number;
+  cost: number;
+  shards: number;
+  location?: { id: number; name: string } | null;
+}
+
 export class IdleMMOApi {
   private apiKey: string;
 
@@ -180,13 +225,19 @@ export class IdleMMOApi {
     return res.json();
   }
 
+  /** All dungeons with entry cost (gold) and shard reward. */
+  async getDungeons(): Promise<IdleMMODungeon[]> {
+    const data = await this.fetch<{ dungeons: IdleMMODungeon[] }>(`${IDLEMMO_BASE_URL}/v1/combat/dungeons/list`);
+    return data.dungeons ?? [];
+  }
+
   /**
    * Market price: weighted median of recent sales, else the latest history average, else the vendor price.
    * `source` says which: a vendor fallback can be far below the real value of rare items (e.g. mythic bows).
+   * `exact`: only accept an item whose name matches exactly (no fallback to the first search hit).
    */
-  async getItemPrice(itemName: string): Promise<{ price: number; itemId: string | null; source: 'sales' | 'history' | 'vendor' | 'none' }> {
+  async getItemPrice(itemName: string, opts: { exact?: boolean } = {}): Promise<ItemPrice> {
     try {
-      // Step 1: Search for item
       const searchUrl = `${IDLEMMO_BASE_URL}/v1/item/search?query=${encodeURIComponent(itemName)}`;
       const searchData = await this.fetch<{ items: SearchItem[] }>(searchUrl);
 
@@ -199,18 +250,25 @@ export class IdleMMOApi {
         i => i.name.toLowerCase() === itemName.toLowerCase()
       );
       if (!item) {
+        if (opts.exact) return { price: 0, itemId: null, source: 'none' };
         item = searchData.items[0];
       }
 
-      const hashedId = item.hashed_id;
-      const vendorPrice = item.vendor_price || 0;
+      return await this.getItemPriceById(item.hashed_id, item.vendor_price || 0);
+    } catch (error) {
+      console.error(`Error fetching price for "${itemName}":`, error);
+      return { price: 0, itemId: null, source: 'none' };
+    }
+  }
 
-      // Step 2: Get market history
+  /** Market price by hashed item id (one call; use when the id is known, e.g. from the item catalog). */
+  async getItemPriceById(hashedId: string, vendorPrice = 0): Promise<ItemPrice> {
+    try {
       const marketUrl = `${IDLEMMO_BASE_URL}/v1/item/${hashedId}/market-history?tier=0&type=orders`;
       const marketData = await this.fetch<MarketHistoryResponse>(marketUrl);
 
       let price = vendorPrice;
-      let source: 'sales' | 'history' | 'vendor' = 'vendor';
+      let source: ItemPrice['source'] = vendorPrice > 0 ? 'vendor' : 'none';
 
       const sales = marketData.latest_sold ?? [];
 
@@ -229,9 +287,21 @@ export class IdleMMOApi {
 
       return { price, itemId: hashedId, source };
     } catch (error) {
-      console.error(`Error fetching price for "${itemName}":`, error);
-      return { price: 0, itemId: null, source: 'none' };
+      console.error(`Error fetching price for item ${hashedId}:`, error);
+      return { price: 0, itemId: hashedId, source: 'none' };
     }
+  }
+
+  /** One page of item search. Raw response: pagination shape isn't documented to us, so callers read it defensively. */
+  async searchItems(query: string, page = 1): Promise<ItemSearchPage> {
+    const qs = new URLSearchParams({ query, page: String(page) });
+    return this.fetch<ItemSearchPage>(`${IDLEMMO_BASE_URL}/v1/item/search?${qs}`);
+  }
+
+  /** Full item details (is_tradeable, max_tier, stats, effects, recipe, …). */
+  async inspectItem(hashedId: string): Promise<ItemInspect | null> {
+    const data = await this.fetch<{ item?: ItemInspect }>(`${IDLEMMO_BASE_URL}/v1/item/${hashedId}/inspect`);
+    return data.item ?? null;
   }
 
   async getItemPrices(itemNames: string[]): Promise<Record<string, number>> {

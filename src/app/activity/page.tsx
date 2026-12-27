@@ -13,6 +13,7 @@ import { formatGold, getLastCompletedDay } from '@/lib/utils';
 import { useApiClient } from '@/lib/api-client';
 import { useAuth } from '@/contexts/AuthContext';
 import ProtectedRoute from '@/components/ProtectedRoute';
+import { contributionCounted, contributionItem, contributionKind, questNote } from '@/lib/contributions';
 
 interface GuildStatus {
   id: string;
@@ -280,8 +281,13 @@ function ActivityPageContent() {
                 const ign = log.members?.ign || 'Unknown';
                 const totalLogGold = log.gold_donated + (log.deposits_gold || 0);
                 const isExpanded = expandedMembers.has(log.id);
-                const regularDonations = log.donations.filter(d => !d.item_name.startsWith('[DEPOSIT]'));
-                const deposits = log.donations.filter(d => d.item_name.startsWith('[DEPOSIT]'));
+                const regularDonations = log.donations.filter(d => contributionKind(d.item_name) === 'challenge');
+                const questDonations = log.donations.filter(d => contributionKind(d.item_name) === 'quest');
+                const deposits = log.donations.filter(d => contributionKind(d.item_name) === 'deposit');
+                const questGold = questDonations.reduce((s, d) => s + (d.gold_value || 0), 0);
+                // Quest rows say whether they counted when processed (guild setting count_quest_contributions).
+                const questCounted = questDonations.some(d => contributionCounted(d.item_name));
+                const countedQuestGold = questDonations.filter(d => contributionCounted(d.item_name)).reduce((s, d) => s + (d.gold_value || 0), 0);
 
                 return (
                   <div key={log.id}>
@@ -315,11 +321,17 @@ function ActivityPageContent() {
 
                     {isExpanded && (
                       <div className="px-4 pb-4 bg-muted/30 space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm pt-3">
+                        <div className={`grid grid-cols-1 gap-4 text-sm pt-3 ${questGold > 0 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
                           <div>
                             <span className="text-muted-foreground">Challenge Donations:</span>
-                            <span className="ml-2 font-medium">{formatGold(log.gold_donated)}</span>
+                            <span className="ml-2 font-medium">{formatGold(log.gold_donated - countedQuestGold)}</span>
                           </div>
+                          {questGold > 0 && (
+                            <div title={`Guild quests: ${questNote(questCounted)}`}>
+                              <span className="text-muted-foreground">Guild Quests{questCounted ? '' : ' (not counted)'}:</span>
+                              <span className={`ml-2 font-medium text-muted-foreground ${questCounted ? '' : 'line-through'}`}>{formatGold(questGold)}</span>
+                            </div>
+                          )}
                           <div>
                             <span className="text-muted-foreground">Guild Hall Deposits:</span>
                             <span className="ml-2 font-medium text-blue-600">{formatGold(log.deposits_gold || 0)}</span>
@@ -348,13 +360,31 @@ function ActivityPageContent() {
                           </div>
                         )}
 
+                        {questDonations.length > 0 && (
+                          <div>
+                            <p className="text-xs font-medium text-muted-foreground mb-1">
+                              Guild Quest Items <span className="font-normal opacity-75">({questNote(questCounted)})</span>
+                            </p>
+                            <div className="space-y-1 opacity-75">
+                              {questDonations.map((d, i) => (
+                                <div key={i} className="flex justify-between text-xs">
+                                  <span>{contributionItem(d.item_name)}</span>
+                                  <span className="text-muted-foreground">
+                                    {d.quantity.toLocaleString()} × {formatGold(d.unit_price)} = {formatGold(d.gold_value)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {deposits.length > 0 && (
                           <div>
                             <p className="text-xs font-medium text-muted-foreground mb-1">Guild Hall Deposits</p>
                             <div className="space-y-1">
                               {deposits.map((d, i) => (
                                 <div key={i} className="flex justify-between text-xs">
-                                  <span>{d.item_name.replace('[DEPOSIT] ', '')}</span>
+                                  <span>{contributionItem(d.item_name)}</span>
                                   <span className="text-muted-foreground">
                                     {d.quantity.toLocaleString()} × {formatGold(d.unit_price)} = {formatGold(d.gold_value)}
                                   </span>

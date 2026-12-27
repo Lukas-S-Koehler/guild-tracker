@@ -244,7 +244,7 @@ export const SLOT_LABELS: Record<SlotKey, string> = {
 
 export const QUALITY_CLASSES: Record<string, string> = {
   STANDARD: 'bg-stone-500/20 text-stone-300 border-stone-500/40',
-  PREMIUM: 'bg-slate-500/20 text-slate-300 border-slate-500/40',
+  PREMIUM: 'bg-green-500/20 text-green-300 border-green-500/40',
   EPIC: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
   LEGENDARY: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
   MYTHIC: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
