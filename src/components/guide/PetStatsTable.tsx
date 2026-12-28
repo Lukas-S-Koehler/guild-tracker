@@ -7,16 +7,11 @@ import { useMemo, useState } from 'react';
 import { PET_STATS, calculatePetCombatStats } from '@/lib/combat/pet-data';
 import { petHuntEstimate } from '@/lib/combat/pet-hunting';
 import { PET_TIERS, tierOf, fmtHunt } from '@/lib/guide-pets';
+import { QUALITY_TEXT } from '@/lib/gear-guide';
+import { GameIcon } from '@/components/guide/ItemIcon';
 
-const TIER_CLASS: Record<string, string> = {
-  Standard: 'text-zinc-400',
-  Refined: 'text-sky-500',
-  Premium: 'text-green-500',
-  Epic: 'text-red-500',
-  Event: 'text-pink-400',
-  Legendary: 'text-yellow-500',
-  Mythic: 'text-orange-500',
-};
+/** In-game grade colours (shared with the gear guide). */
+const tierClass = (t: string) => QUALITY_TEXT[t.toUpperCase()] ?? '';
 
 interface Row {
   name: string;
@@ -131,7 +126,7 @@ export default function PetStatsTable() {
             key={t}
             type="button"
             onClick={() => toggleTier(t)}
-            className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${tiers.has(t) ? 'bg-muted border-foreground/30' : 'hover:bg-muted'} ${TIER_CLASS[t]}`}
+            className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${tiers.has(t) ? 'bg-muted border-foreground/30' : 'hover:bg-muted'} ${tierClass(t)}`}
           >
             {t}
           </button>
@@ -163,7 +158,12 @@ export default function PetStatsTable() {
           <tbody className="divide-y">
             {shown.map((r) => (
               <tr key={r.name} className="hover:bg-muted/30">
-                <td className={`px-2.5 py-1.5 font-medium ${TIER_CLASS[r.tier] ?? ''}`}>{r.name}</td>
+                <td className={`px-2.5 py-1.5 font-medium ${tierClass(r.tier)}`}>
+                  <span className="flex items-center gap-2 whitespace-nowrap">
+                    <GameIcon image={{ pet: r.name }} quality={r.tier} size="xs" fallback="🐾" />
+                    {r.name}
+                  </span>
+                </td>
                 <td className="px-2.5 py-1.5 text-xs text-muted-foreground">{r.tier}</td>
                 {[r.ap, r.prot, r.agi, r.acc, r.crit, r.critDmg, r.hp].map((v, i) => (
                   <td key={i} className="px-2.5 py-1.5 tabular-nums text-muted-foreground">{v}</td>

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { GEAR_TYPES } from '@/lib/gear-guide';
 import type { IdleMMOApi, ItemPrice } from '@/lib/idlemmo-api';
 import { HUNTING_MARKET_ITEMS } from '@/lib/combat/hunting-gear';
 import { SHARD_SHOP_MARKET_NAMES } from '@/lib/shards';
@@ -38,16 +39,19 @@ export async function loadCatalogRefs(supabase: SupabaseClient): Promise<Map<str
 
 /** Names other features need priced daily (potions, hunting gear, gear catalog, shard shop). Inserted with price 0 if missing. */
 export async function seedTrackedNames(supabase: SupabaseClient): Promise<void> {
-  const [{ data: combatPotions }, { data: xpPotions }, { data: gearNames }] = await Promise.all([
+  const [{ data: combatPotions }, { data: xpPotions }, { data: gearNames }, { data: guideGear }] = await Promise.all([
     supabase.from('combat_potions').select('name, is_tradeable, hashed_item_id'),
     supabase.from('xp_potions').select('name, hashed_item_id'),
     supabase.from('gear_items').select('name'),
+    // /guide/gear: every equipment item (all qualities) + upgrade stones / DSS for upgrade costs.
+    supabase.from('items').select('name').in('type', [...GEAR_TYPES, 'UPGRADE_STONE']).or('is_tradeable.is.null,is_tradeable.eq.true'),
   ]);
   const names = [
     ...(combatPotions ?? []).filter((p) => p.is_tradeable && p.hashed_item_id).map((p) => p.name as string),
     ...(xpPotions ?? []).filter((p) => p.hashed_item_id).map((p) => p.name as string),
     ...HUNTING_MARKET_ITEMS,
     ...(gearNames ?? []).map((g) => g.name as string),
+    ...(guideGear ?? []).map((g) => g.name as string),
     ...SHARD_SHOP_MARKET_NAMES,
   ];
   const rows = Array.from(new Set(names)).map((item_name) => ({ item_name, price: 0, cached_at: new Date(0).toISOString() }));

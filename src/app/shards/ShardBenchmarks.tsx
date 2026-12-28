@@ -4,7 +4,12 @@ import { useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatGold } from '@/lib/utils';
-import { MARKET_TAX, SHARD_SHOP_UNTRADABLE, type ShardExchange } from '@/lib/shards';
+import { MARKET_TAX, RECOMMENDED_MYTHIC_PET, SHARD_SHOP_UNTRADABLE, type ShardExchange } from '@/lib/shards';
+import { GameIcon } from '@/components/guide/ItemIcon';
+import type { GameImageRef } from '@/lib/use-game-images';
+
+/** Shop card image: the mythic pet shows the recommended pet, everything else its market item. */
+const exchangeImage = (e: ShardExchange): GameImageRef => (e.marketItem ? { item: e.marketItem } : { pet: RECOMMENDED_MYTHIC_PET });
 import { nameKey } from '@/lib/item-catalog';
 import { gps } from './shared';
 
@@ -68,7 +73,8 @@ export default function ShardBenchmarks({ prefs, setPrefs, exchanges, shardValue
               className={`rounded-lg border p-3 cursor-pointer transition-colors bg-background ${active ? 'border-cyan-500 ring-1 ring-cyan-500' : 'hover:border-cyan-500/50'}`}
             >
               <div className="flex items-start justify-between gap-2">
-                <div>
+                <GameIcon image={exchangeImage(e)} quality="MYTHIC" fallback="💎" />
+                <div className="flex-1 min-w-0">
                   <div className="font-medium">
                     {e.label}
                     {e.key === bestKey && <span className="ml-2 rounded bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-normal text-cyan-700 dark:text-cyan-300">pays more</span>}
@@ -123,7 +129,12 @@ export default function ShardBenchmarks({ prefs, setPrefs, exchanges, shardValue
               <tbody>
                 {others.map(o => (
                   <tr key={o.label} className="border-b last:border-0">
-                    <td className="py-1.5">{o.label} <span className="text-[10px] text-muted-foreground">Untradable</span></td>
+                    <td className="py-1.5">
+                      <span className="flex items-center gap-2">
+                        <GameIcon image={{ item: o.marketItem ?? o.label }} size="xs" fallback="·" />
+                        <span>{o.label} <span className="text-[10px] text-muted-foreground">Untradable</span></span>
+                      </span>
+                    </td>
                     <td className="py-1.5 text-right">{o.shards.toLocaleString()}</td>
                     <td className="py-1.5 text-right" title={o.at ? `synced ${ago(o.at)}` : undefined}>
                       {o.price !== null ? formatGold(o.price)

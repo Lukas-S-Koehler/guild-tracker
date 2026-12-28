@@ -59,7 +59,17 @@ Details in memory + `src/lib/combat/*`.
 - Base crit chance 5%. Pet stats: round(floor(base + (L−1)·perLevel) × mult); mastery/pat multiplier only on AP/Prot/Agi/Acc. Data: `src/lib/combat/pet-data.ts` (ported from DT `pet-data.ts`).
 - Enemy scaling from CL 80: up to own CL; from CL 100 up to 200. Player EXP rises to 200; scaling MF bonus (0–60%, by gap between base and scaled level) and guild/conquest EXP stop at 150 *(wiki)*. Tool: HP above 150 extrapolated.
 - Hits-to-kill → time per kill: `HITS_TO_KILL` in `src/lib/assault-plan-static.ts`.
-- Hand slots: sword+shield, bow (2H), dagger+dagger, dagger+shield (`src/lib/combat/character-stats.ts`).
+- Hand slots: sword+shield, bow (2H), dagger+dagger, dagger+shield (`HAND_SETUPS` in `src/lib/combat/character-stats.ts`).
+
+## Gear
+Guide: /guide/gear (`src/lib/guide-gear.ts` text, `src/lib/gear-guide.ts` maths, `src/components/guide/GearGuide.tsx` live tables, data `/api/guide/gear`). Data: `items` catalog, 9 types × 34 items (Standard → Mythic), all priced daily.
+- **Requirements** (API `/inspect` → `requirements`, stored in `items.details` since 2026-12-28): combat level + one stat. Sword/dagger **Strength**, bow **Dexterity**, shield/armour **Defence** (e.g. Uranium Sword CL 65 / STR 50, Excalibur CL 96 / STR 80).
+- **Tiers**: stats at tier T = base + (T−1) × tier modifier; crit chance never scales. `max_tier` differs per item (Excalibur 35, Everflame 30, Runeblade 17; legendary 12–16, epic and below 5–10). Use the item's own `max_tier`.
+- **Upgrade cost per tier** (`details.upgrade_requirements`, 2026-12-28): slot stone (weapons share Weapon Upgrade Stone), amount by grade: Standard/Refined 1, Premium 2, Epic 3, Legendary 4 (greaves 3, sword 6), Mythic 6 (greaves 5, sword 10) **+ 1 Dragon Soulstone**. Stones: weapon ≈ 5.4k, armour stones ≈ 0.6–1.1k (market 2026-12-28). Upgrade success/failure odds: **unverified** (assumed always succeeds).
+- **Kill speed = hits-to-kill breakpoints** (`secondsPerKill`), not raw damage: more damage only helps when it saves a whole hit. Compare gear over a zone (real enemy HP) or a level range, damage per swing only as tie-break. (First version ranked by damage × hit chance at T1 and wrongly favoured sword + shield; user corrected 2026-12-28.)
+- **Upgrade rule** (user, 2026-12-28): only upgrade BiS 1–2 Mythic and BiS 1–3 Legendary per slot (`UPGRADE_WORTHY_RANK` in `src/lib/gear-guide.ts`); each to its own `max_tier` cap. Guide default "realistic tiers" = that rule, everything else T1.
+- **Hand setups** (CL100, stats 100, Vulpina, BiS armour; realistic tiers, Lv 140–160): 2× Moonlance T35 6.6 s/kill, Excalibur + Colossus T35 6.8 s, Divinity T35 7.0 s, Moonlance + Colossus 11.2 s. Daggers win because both upgrade (+3 AP each per tier → 915 vs 813 AP); S+S is the tankiest (~235 vs 243–283 damage taken per kill). At T1 S+S / bow / daggers mostly tie on hits. Upgrade cost to cap ≈ 27M (2 daggers or S+S) vs ≈ 14M (bow). Bow = cheapest single item, doubles as hunting bow (hunt eff `HUNTING_BOWS`).
+- **Value model**: item worth = % more damage per swing (damage × hit chance ≈ kill speed) and % less damage taken per enemy swing, added to the user's build (/combat profile + saved gear) vs that slot empty, at a chosen enemy level. Gold per 1% = (price + upgrade cost) ÷ focus-weighted %. Market price of gear can be an upgraded copy's sale (Sting showed 35M).
 - Ranger in-game talent text is outdated (Eagles Eye +5% crit chance, Nature's Aid +15 crit dmg). The wiki repeats the old numbers (+3%, +10%).
 
 ## Pets
@@ -164,6 +174,8 @@ Table `items` (`database/item-catalog.sql`), filled by `runItemCatalogSync` (`sr
 - `/character/{id}/effects` has no gear combat stats. No player max HP anywhere.
 - `/pets` readable by any key unless the owner hides pets.
 - 429 → honour `retry-after` (`IdleMMOApi.fetch`).
+- `/v1/item/{id}/inspect` also returns `requirements` ({combat, strength|dexterity|defence}), `upgrade_requirements` ([{hashed_item_id, item_name, quantity}] per tier), `health_restore`, `pet` (eggs: the hatched pet's name + official image). Stored in `items.details` (requirements, upgrade_requirements, pet) since 2026-12-28.
+- **Images for guide pages**: `/api/guide/images?items=…&pets=1` (public, cached 1h) → in-game image URLs by lower-cased name; client hook `useGameImages` + `<GameIcon>` (`src/components/guide/ItemIcon.tsx`). Pets come from egg inspects (all 47 covered 2026-12-28), profile pets as fallback.
 - `/v1/item/search?query=` returns `items[]` (hashed_id, name, description, image_url, type, quality, vendor_price) + `pagination` (current_page, last_page, per_page, total) per DT's types; `/v1/item/{id}/inspect` returns `{ item }`. An empty query returns nothing (tested by the catalog sync).
 
 ---

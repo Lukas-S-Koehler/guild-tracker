@@ -67,6 +67,12 @@ export interface ItemInspect extends ItemSearchHit {
   max_tier?: number | null;
   stats?: Record<string, number> | null;
   tier_modifiers?: Record<string, number> | null;
+  /** Equip requirements, e.g. { combat: 96, strength: 80 } (bows: dexterity, armour/shields: defence). */
+  requirements?: Record<string, number> | null;
+  /** Items consumed per tier upgrade, e.g. 10 Weapon Upgrade Stone + 1 Dragon Soulstone. */
+  upgrade_requirements?: Array<{ hashed_item_id: string; item_name: string; quantity: number }> | null;
+  /** Pet eggs: the pet that hatches (name + in-game pet image). */
+  pet?: { id: number; hashed_id: string; name: string; image_url: string | null } | null;
   effects?: Array<{ attribute: string; target: string; value: number; value_type: string }> | null;
   chest_drops?: Array<{ hashed_item_id: string; item_name: string; quantity: number; chance: number | null }> | null;
   where_to_find?: unknown;

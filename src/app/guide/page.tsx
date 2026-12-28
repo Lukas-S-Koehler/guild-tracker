@@ -11,6 +11,23 @@ import { OVERVIEW_AREAS } from '@/lib/guide-overview';
 import { DEEP_DIVES, isPublicGuide, loginHref } from '@/lib/guide-access';
 import GuideTabs from '@/components/guide/GuideTabs';
 import GuideGate, { SignInPrompt } from '@/components/guide/GuideAccess';
+import { imageOf, useGameImages, type GameImageRef } from '@/lib/use-game-images';
+
+/** In-game image tile, emoji until it loads (or when there is none). */
+function AreaIcon({ image, emoji, big = false }: { image?: GameImageRef; emoji: string; big?: boolean }) {
+  useGameImages(image ? [image] : []);
+  const src = image ? imageOf(image) : null;
+  return (
+    <span className={`flex shrink-0 items-center justify-center rounded-lg ${big ? 'h-12 w-12 bg-crystal/10 text-2xl' : 'h-10 w-10 bg-muted text-lg'}`}>
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" className="h-[85%] w-[85%] object-contain drop-shadow" />
+      ) : (
+        emoji
+      )}
+    </span>
+  );
+}
 
 function GuideOverview() {
   const router = useRouter();
@@ -80,7 +97,7 @@ function GuideOverview() {
               className="group relative flex flex-col rounded-xl border bg-card p-4 card-surface transition-all hover:-translate-y-0.5 hover:border-crystal/40"
             >
               <div className="flex items-start justify-between">
-                <span className="flex h-11 w-11 items-center justify-center rounded-lg bg-crystal/10 text-2xl">{d.emoji}</span>
+                <AreaIcon image={d.image} emoji={d.emoji} big />
                 {guest
                   ? <Lock className="h-4 w-4 text-muted-foreground" />
                   : <ArrowRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-crystal" />}
@@ -118,7 +135,7 @@ function GuideOverview() {
             return (
               <article key={a.id} id={a.id} className="scroll-mt-20 flex flex-col rounded-xl border bg-card p-4 card-surface">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-lg">{a.emoji}</span>
+                  <AreaIcon image={a.image} emoji={a.emoji} />
                   <h3 className="font-semibold">{a.title}</h3>
                 </div>
                 <p className="mt-3 flex-1 text-sm leading-relaxed text-muted-foreground">{a.text}</p>

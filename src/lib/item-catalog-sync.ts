@@ -72,6 +72,15 @@ function basicRow(known: Map<string, Row>, hit: ItemSearchHit, source: string, n
   return row;
 }
 
+/** Equipment / pet eggs inspected before requirements / pet were stored (2026-12-28): inspect again once. */
+const EQUIPMENT_TYPES = new Set(['SWORD', 'DAGGER', 'BOW', 'SHIELD', 'HELMET', 'CHESTPLATE', 'GREAVES', 'BOOTS', 'GAUNTLETS']);
+function needsGearReinspect(r: { type?: string | null; details?: unknown }) {
+  const d = r.details as Record<string, unknown> | null;
+  if (r.type === 'PET_EGG') return !d || !('pet' in d);
+  if (!r.type || !EQUIPMENT_TYPES.has(r.type)) return false;
+  return !d || !('requirements' in d);
+}
+
 /** One resumable pass. `supabase` must be the service-role client. `phase` limits it to one step (link always runs). */
 export async function runItemCatalogSync(
   supabase: SupabaseClient,
@@ -153,7 +162,7 @@ export async function runItemCatalogSync(
   if (!only || only === 'inspect') {
     const staleBefore = Date.now() - REINSPECT_DAYS * 86400_000;
     const queue = Array.from(known.values())
-      .filter(r => !r.inspected_at || new Date(r.inspected_at).getTime() < staleBefore)
+      .filter(r => !r.inspected_at || new Date(r.inspected_at).getTime() < staleBefore || needsGearReinspect(r))
       .sort((a, b) => (a.inspected_at ? new Date(a.inspected_at).getTime() : 0) - (b.inspected_at ? new Date(b.inspected_at).getTime() : 0));
     let inspected = 0;
     const failed: string[] = [];
@@ -166,6 +175,8 @@ export async function runItemCatalogSync(
         const details = {
           stats: it.stats ?? null, tier_modifiers: it.tier_modifiers ?? null, effects: it.effects ?? null,
           recipe: it.recipe ?? null, chest_drops: it.chest_drops ?? null,
+          requirements: it.requirements ?? null, upgrade_requirements: it.upgrade_requirements ?? null,
+          pet: it.pet ? { name: it.pet.name, image_url: it.pet.image_url } : null,
         };
         const row = {
           ...basicRow(known, { ...it, hashed_id: r.hashed_id, name: it.name || r.name }, r.sources[0] ?? 'search', now),

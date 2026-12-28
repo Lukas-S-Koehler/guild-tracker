@@ -8,6 +8,8 @@ import { guidePage, shortTitle } from '@/lib/game-guide';
 import { GuideSectionCard } from '@/components/guide/GuideBlocks';
 import GuideTabs from '@/components/guide/GuideTabs';
 import PetStatsTable from '@/components/guide/PetStatsTable';
+import PetGallery from '@/components/guide/PetGallery';
+import { GearHands, GearOverview, GearSlots, GearUpgrades, GearWeights } from '@/components/guide/GearGuide';
 
 function GuideDoc({ slug }: { slug: string }) {
   const page = guidePage(slug);
@@ -52,6 +54,12 @@ function GuideDoc({ slug }: { slug: string }) {
           {page.sections.map((s) => (
             <GuideSectionCard key={s.id} section={s}>
               {s.webExtra === 'pet-stats' && <PetStatsTable />}
+              {s.webExtra === 'pet-gallery' && <PetGallery />}
+              {s.webExtra === 'gear-overview' && <GearOverview />}
+              {s.webExtra === 'gear-hands' && <GearHands />}
+              {s.webExtra === 'gear-weights' && <GearWeights />}
+              {s.webExtra === 'gear-slots' && <GearSlots />}
+              {s.webExtra === 'gear-upgrades' && <GearUpgrades />}
             </GuideSectionCard>
           ))}
           {page.kind === 'new-player' && <SignInPrompt />}

@@ -11,6 +11,6 @@ export const signupHref = (next: string) => `/signup?next=${encodeURIComponent(n
 
 /** Every in-depth guide (own route or /guide/<slug>), for prompts and the overview. */
 export const DEEP_DIVES = [
-  ...GUIDE_PAGES.filter((p) => p.kind === 'deep-dive').map((p) => ({ href: pageHref(p), emoji: p.emoji, title: p.title, blurb: p.blurb })),
-  ...EXTRA_DEEP_DIVES.map(({ href, emoji, title, blurb }) => ({ href, emoji, title, blurb })),
+  ...GUIDE_PAGES.filter((p) => p.kind === 'deep-dive').map((p) => ({ href: pageHref(p), emoji: p.emoji, image: p.image, title: p.title, blurb: p.blurb })),
+  ...EXTRA_DEEP_DIVES.map(({ href, emoji, image, title, blurb }) => ({ href, emoji, image, title, blurb })),
 ];

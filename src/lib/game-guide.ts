@@ -5,6 +5,8 @@
 // like /guide/pets (guide-pets.ts). Link sections by full path: [x](/guide/pets#pet-loop).
 
 import { PET_SECTIONS, PET_SHEET_URL, BUZZ_PETS_URL } from '@/lib/guide-pets';
+import { GEAR_SECTIONS } from '@/lib/guide-gear';
+import type { GameImageRef } from '@/lib/use-game-images';
 export { PET_SHEET_URL, BUZZ_PETS_URL };
 
 export type GuideBlock =
@@ -20,7 +22,7 @@ export interface GuideSection {
   /** Stable anchor: /guide/<page>#id. Don't rename, people share these links. */
   id: string;
   /** Extra interactive content rendered on the web only (Discord gets the blocks). */
-  webExtra?: 'pet-stats';
+  webExtra?: 'pet-stats' | 'pet-gallery' | 'gear-overview' | 'gear-hands' | 'gear-weights' | 'gear-slots' | 'gear-upgrades';
   emoji: string;
   title: string;
   blurb: string;
@@ -678,6 +680,8 @@ export interface GuidePage {
   title: string;
   blurb: string;
   kind: 'new-player' | 'deep-dive' | 'reference';
+  /** In-game image for overview cards. */
+  image?: GameImageRef;
   sections: GuideSection[];
 }
 
@@ -707,9 +711,19 @@ export const GUIDE_PAGES: GuidePage[] = [
     slug: 'pets',
     emoji: '🐾',
     title: 'Pets In Depth',
+    image: { pet: 'Vulpina' },
     blurb: 'Mechanics, the pet loop, early / mid / endgame plans and every pet\'s stats.',
     kind: 'deep-dive',
     sections: PET_SECTIONS,
+  },
+  {
+    slug: 'gear',
+    emoji: '🛡️',
+    title: 'Gear In Depth',
+    image: { item: 'Excalibur' },
+    blurb: 'Best in slot, bow vs sword + shield vs 2 daggers, what stats are worth, every item with requirements and value per gold.',
+    kind: 'deep-dive',
+    sections: GEAR_SECTIONS,
   },
   {
     slug: 'tools',
@@ -722,8 +736,8 @@ export const GUIDE_PAGES: GuidePage[] = [
 ];
 
 /** In-depth guides with their own route (interactive tools inside). Shown in the guide tabs + overview, not published to Discord here. */
-export const EXTRA_DEEP_DIVES: { href: string; emoji: string; title: string; tab: string; blurb: string }[] = [
-  { href: '/shards', emoji: '💎', title: 'Shards In Depth', tab: 'Shards', blurb: 'Every shard source, what shards are worth, daily quest checker, dungeon and story costs.' },
+export const EXTRA_DEEP_DIVES: { href: string; emoji: string; image?: GameImageRef; title: string; tab: string; blurb: string }[] = [
+  { href: '/shards', emoji: '💎', image: { item: 'Dragon Soulstone' }, title: 'Shards In Depth', tab: 'Shards', blurb: 'Every shard source, what shards are worth, daily quest checker, dungeon and story costs.' },
   { href: '/guild-guide', emoji: '🏰', title: 'Guilds In Depth', tab: 'Guilds', blurb: 'What a guild offers, what counts for your daily, and what matters most.' },
 ];
 

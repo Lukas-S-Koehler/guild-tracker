@@ -55,6 +55,19 @@ const museumTable: GuideBlock = {
   ]),
 };
 
+/** Per grade: power, best hunter (computed), best fighter (community pick). Shared by the grades table and the web gallery. */
+export const GRADE_PICKS: Record<(typeof PET_TIERS)[number], { power: number; hunter: string; fighter: string }> = {
+  Standard: { power: 30, hunter: bestHunter('Standard'), fighter: 'any' },
+  Refined: { power: 70, hunter: bestHunter('Refined'), fighter: 'Aquarion' },
+  Premium: { power: 100, hunter: bestHunter('Premium'), fighter: 'Fangor' },
+  Event: { power: 110, hunter: bestHunter('Event'), fighter: '—' },
+  Epic: { power: 130, hunter: bestHunter('Epic'), fighter: 'Solarix' },
+  Legendary: { power: 150, hunter: bestHunter('Legendary'), fighter: 'Scalethorn' },
+  Mythic: { power: 200, hunter: 'all ~equal', fighter: 'all ~equal' },
+};
+/** Pet names of a display grade. */
+export const petsOfTier = namesOf;
+
 const standard = namesOf('Standard');
 const refined = namesOf('Refined');
 const topHunters = rankedHunters().filter((e) => tierOf(e.species) !== 'Mythic').slice(0, 6);
@@ -66,6 +79,7 @@ const huntLen = (tier: keyof typeof HUNT_DRAIN) => {
 export const PET_SECTIONS: GuideSection[] = [
   {
     id: 'pets-101',
+    webExtra: 'pet-gallery',
     emoji: '🐾',
     title: 'Pets 101 — How Pets Work',
     blurb: 'The core mechanics. Pets are an active part of the daily loop and the best upgrade for your account.',
@@ -118,15 +132,7 @@ export const PET_SECTIONS: GuideSection[] = [
       {
         type: 'table',
         head: ['Grade', 'Power', 'Best hunter', 'Best fighter'],
-        rows: [
-          ['Standard', '30', bestHunter('Standard'), 'any'],
-          ['Refined', '70', bestHunter('Refined'), 'Aquarion'],
-          ['Premium', '100', bestHunter('Premium'), 'Fangor'],
-          ['Event', '110', bestHunter('Event'), '—'],
-          ['Epic', '130', bestHunter('Epic'), 'Solarix'],
-          ['Legendary', '150', bestHunter('Legendary'), 'Scalethorn'],
-          ['Mythic', '200', 'all ~equal', 'all ~equal'],
-        ],
+        rows: PET_TIERS.map((t) => [t, String(GRADE_PICKS[t].power), GRADE_PICKS[t].hunter, GRADE_PICKS[t].fighter]),
       },
       {
         type: 'p',

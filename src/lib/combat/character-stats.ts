@@ -100,6 +100,29 @@ export const HAND_SLOT_CONFLICTS: Record<string, string[]> = {
   bow: ['sword', 'dagger', 'offhand_dagger', 'shield'],
 };
 
+/**
+ * The four legal hand setups. `slots` = selection slots it fills (GEAR_SLOTS keys).
+ * Strengths per setup are worked out on /guide/gear with the formulas in formulas.ts.
+ */
+export const HAND_SETUPS = [
+  { key: 'sword_shield', label: 'Sword + Shield', slots: ['sword', 'shield'] },
+  { key: 'bow', label: 'Bow', slots: ['bow'] },
+  { key: 'dual_dagger', label: '2 Daggers', slots: ['dagger', 'offhand_dagger'] },
+  { key: 'dagger_shield', label: 'Dagger + Shield', slots: ['dagger', 'shield'] },
+] as const;
+export type HandSetupKey = (typeof HAND_SETUPS)[number]['key'];
+export const HAND_SLOTS = ['sword', 'dagger', 'offhand_dagger', 'bow', 'shield'];
+
+/** Setup the equipped hand items belong to (null = empty hands). A lone shield counts as sword + shield. */
+export function handSetupOf(gear: Pick<GearSelection, 'slot'>[]): HandSetupKey | null {
+  const has = (s: string) => gear.some((g) => g.slot === s);
+  if (has('bow')) return 'bow';
+  if (has('offhand_dagger')) return 'dual_dagger';
+  if (has('dagger')) return has('shield') ? 'dagger_shield' : 'dual_dagger';
+  if (has('sword') || has('shield')) return 'sword_shield';
+  return null;
+}
+
 /** The off-hand dagger only shows once a main-hand dagger is on (or one is already there). */
 export function slotVisible(slot: string, gear: Pick<GearSelection, 'slot'>[]): boolean {
   if (slot !== 'offhand_dagger') return true;

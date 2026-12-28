@@ -19,6 +19,10 @@ import {
   equipGear,
   itemSlotOf,
   slotVisible,
+  HAND_SETUPS,
+  HAND_SLOTS,
+  handSetupOf,
+  type HandSetupKey,
   MAX_TIER,
   NO_BUFFS,
   slayerByEnemy,
@@ -1107,6 +1111,14 @@ function PetCard({
   );
 }
 
+/** One-line strengths per hand setup (full comparison: /guide/gear#gear-hands). */
+const HAND_HINT: Record<HandSetupKey, string> = {
+  sword_shield: 'Highest crit damage + shield Prot/Agi/Acc: the tankiest setup, keeps up with the bow at T1. Safe pick for long fights.',
+  bow: 'One item to buy and upgrade, doubles as hunting bow. Cheapest; falls behind once others are upgraded.',
+  dual_dagger: 'Both daggers upgrade (+AP on each), so they kill fastest once upgraded. Two items and two sets of upgrades to pay for.',
+  dagger_shield: 'Legal but weak: one dagger is about half a sword. Prefer sword + shield.',
+};
+
 const QUALITY_RING: Record<string, string> = {
   legendary: 'border-yellow-500/60 bg-yellow-500/5',
   mythic: 'border-orange-500/70 bg-orange-500/5',
@@ -1140,6 +1152,20 @@ function GearCard({
 }) {
   const bySlot = new Map(gear.map((g) => [g.slot, g]));
   const equip = (slot: string, itemId: number | null) => setGear(equipGear(gear, slot, itemId));
+  // Hand setup: what the equipped hand items form, or the last picked one while hands are (partly) empty.
+  const [pickedSetup, setPickedSetup] = useState<HandSetupKey | null>(null);
+  const handGear = gear.filter((g) => HAND_SLOTS.includes(g.slot));
+  const fits = (k: HandSetupKey) => {
+    const slots: readonly string[] = HAND_SETUPS.find((x) => x.key === k)!.slots;
+    return handGear.every((g) => slots.includes(g.slot));
+  };
+  const setup = pickedSetup && fits(pickedSetup) ? pickedSetup : handSetupOf(gear) ?? 'sword_shield';
+  const setupSlots: readonly string[] = HAND_SETUPS.find((x) => x.key === setup)!.slots;
+  const pickSetup = (k: HandSetupKey) => {
+    const slots: readonly string[] = HAND_SETUPS.find((x) => x.key === k)!.slots;
+    setPickedSetup(k);
+    setGear(gear.filter((g) => !HAND_SLOTS.includes(g.slot) || slots.includes(g.slot)));
+  };
   const setTier = (slot: string, tier: number) => setGear(gear.map((g) => (g.slot === slot ? { ...g, tier } : g)));
 
   return (
@@ -1157,8 +1183,16 @@ function GearCard({
           The API doesn&apos;t expose gear, so pick yours once under <b>My gear</b> (auto-saved). Catalog covers legendary/mythic (CL 60+);
           for anything else use Calibrate on the sheet.
         </p>
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="text-[11px] text-muted-foreground mr-1">Hands</span>
+          {HAND_SETUPS.map((h) => (
+            <Toggle key={h.key} on={setup === h.key} onClick={() => pickSetup(h.key)}>{h.label}</Toggle>
+          ))}
+          <Link href="/guide/gear#gear-hands" className="ml-auto text-[11px] text-primary hover:underline">Which is best?</Link>
+        </div>
+        <p className="text-[11px] text-muted-foreground">{HAND_HINT[setup]}</p>
         <div className="grid gap-1.5">
-          {GEAR_SLOTS.filter(({ key }) => slotVisible(key, gear)).map(({ key, label }) => {
+          {GEAR_SLOTS.filter(({ key }) => (HAND_SLOTS.includes(key) ? setupSlots.includes(key) : slotVisible(key, gear))).map(({ key, label }) => {
             const sel = bySlot.get(key);
             const item = sel ? catalog.find((c) => c.id === sel.gear_item_id) : undefined;
             const maxTier = item?.max_tier ?? MAX_TIER[item?.quality ?? 'legendary'] ?? 16;
