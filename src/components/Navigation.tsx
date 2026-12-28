@@ -120,7 +120,7 @@ export default function Navigation() {
       ],
     },
     { kind: 'link', href: '/combat', label: 'Combat', icon: Calculator, show: member },
-    { kind: 'link', href: '/guide', label: 'Guide', icon: BookOpen, show: member, also: ['/guild-guide', '/shards'] },
+    { kind: 'link', href: '/guide', label: 'Guide', icon: BookOpen, show: true, also: ['/guild-guide', '/shards'] },
     // Staff get one entry: the admin hub. Guild tools (dashboard, reports, roster ...) are linked from inside it.
     { kind: 'link', href: '/admin', label: 'Admin', icon: Shield, show: isStaff, also: ['/network', '/reports', '/members', '/activity', '/challenges'] },
   ];

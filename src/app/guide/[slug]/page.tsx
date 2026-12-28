@@ -2,7 +2,8 @@
 
 import { useEffect } from 'react';
 import { notFound, useParams } from 'next/navigation';
-import ProtectedRoute from '@/components/ProtectedRoute';
+import GuideGate, { SignInPrompt } from '@/components/guide/GuideAccess';
+import { isPublicGuide } from '@/lib/guide-access';
 import { guidePage, shortTitle } from '@/lib/game-guide';
 import { GuideSectionCard } from '@/components/guide/GuideBlocks';
 import GuideTabs from '@/components/guide/GuideTabs';
@@ -53,6 +54,7 @@ function GuideDoc({ slug }: { slug: string }) {
               {s.webExtra === 'pet-stats' && <PetStatsTable />}
             </GuideSectionCard>
           ))}
+          {page.kind === 'new-player' && <SignInPrompt />}
         </div>
       </div>
     </div>
@@ -62,8 +64,8 @@ function GuideDoc({ slug }: { slug: string }) {
 export default function GuideSlugPage() {
   const { slug } = useParams<{ slug: string }>();
   return (
-    <ProtectedRoute requiredRole="MEMBER">
+    <GuideGate publicPage={isPublicGuide(`/guide/${slug}`)}>
       <GuideDoc slug={slug} />
-    </ProtectedRoute>
+    </GuideGate>
   );
 }

@@ -2,20 +2,26 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { Lock } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 import { EXTRA_DEEP_DIVES, GUIDE_PAGES, pageHref } from '@/lib/game-guide';
+import { isPublicGuide } from '@/lib/guide-access';
 
 /** Overview · New Player Guide · In depth: <deep dives> · Tools. Plain links (one page family). */
 export default function GuideTabs() {
   const path = usePathname();
+  const { user, loading } = useAuth();
+  const locked = (href: string) => !loading && !user && !isPublicGuide(href);
   const tab = (href: string, label: string) => {
     const active = path === href;
     return (
       <Link
         key={href}
         href={href}
-        className={`rounded-md px-3 py-1.5 text-sm transition-colors ${active ? 'bg-primary text-primary-foreground' : 'hover:bg-muted text-muted-foreground'}`}
+        className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm transition-colors ${active ? 'bg-primary text-primary-foreground' : 'hover:bg-muted text-muted-foreground'}`}
       >
         {label}
+        {locked(href) && <Lock className="h-3 w-3 opacity-60" aria-label="Sign in required" />}
       </Link>
     );
   };

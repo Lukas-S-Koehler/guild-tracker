@@ -1,6 +1,6 @@
 'use client';
 
-import ProtectedRoute from '@/components/ProtectedRoute';
+import GuideGate from '@/components/guide/GuideAccess';
 import { Castle } from 'lucide-react';
 import { shortTitle } from '@/lib/game-guide';
 import { GUILD_GUIDE_SECTIONS } from '@/lib/guild-guide';
@@ -43,8 +43,8 @@ function GuildGuideContent() {
 
 export default function GuildGuidePage() {
   return (
-    <ProtectedRoute requiredRole="MEMBER">
+    <GuideGate>
       <GuildGuideContent />
-    </ProtectedRoute>
+    </GuideGate>
   );
 }

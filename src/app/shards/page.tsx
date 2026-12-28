@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import ProtectedRoute from '@/components/ProtectedRoute';
+import GuideGate from '@/components/guide/GuideAccess';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Gem } from 'lucide-react';
 import { useApiClient } from '@/lib/api-client';
@@ -136,8 +136,8 @@ function ShardsPageContent() {
 
 export default function ShardsPage() {
   return (
-    <ProtectedRoute requiredRole="MEMBER">
+    <GuideGate>
       <ShardsPageContent />
-    </ProtectedRoute>
+    </GuideGate>
   );
 }
