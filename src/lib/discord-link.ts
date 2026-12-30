@@ -92,7 +92,7 @@ export async function propagateDiscordToBundle(supabase: SupabaseClient, userId:
   const ids = Array.from(await getAccountMemberIds(supabase, seeds));
   const { data } = await supabase
     .from('members')
-    .update({ discord_id: link.discord_id, discord_username: link.discord_username })
+    .update({ discord_id: link.discord_id, discord_username: link.discord_username, no_discord: false })
     .in('id', ids)
     .is('discord_id', null)
     .select('id');

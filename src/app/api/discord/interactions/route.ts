@@ -616,7 +616,7 @@ async function handleMapCommand(interaction: {
   // Update the member
   const { error } = await supabase
     .from('members')
-    .update({ discord_id: targetDiscordId, discord_username: discordUsername })
+    .update({ discord_id: targetDiscordId, discord_username: discordUsername, no_discord: false })
     .eq('id', member.id);
 
   if (error) {
@@ -636,7 +636,7 @@ async function handleMapCommand(interaction: {
   if (allLinkedIds.length > 0) {
     await supabase
       .from('members')
-      .update({ discord_id: targetDiscordId, discord_username: discordUsername })
+      .update({ discord_id: targetDiscordId, discord_username: discordUsername, no_discord: false })
       .in('id', allLinkedIds)
       .is('discord_id', null);
   }
