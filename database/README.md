@@ -21,7 +21,7 @@ then the `add-*.sql` feature migrations.
   `assault-standings`, `assault-stat-sync`, `assault-checklist-discord`, `assault-24h-notice`,
   `assault-rework-2026-11`, `world-locations`, `assault-length` (wave count + overrides, end-anchored steps: run after deploy)
 - Combat: `add-combat-enemies`, `combat-tool`, `combat-tool-v2`
-- Items: `item-catalog`, then `price-overview` (`market_cache.last_checked_at`) (`items` catalog, untradable → tradable links, `items_priced` view, `market_cache.price_source`)
+- Items: `item-catalog`, then `price-overview` (`market_cache.last_checked_at`), then `manual-prices` (`item_manual_prices` + seed, `items_priced` uses sales → history → manual → vendor) (`items` catalog, untradable → tradable links, `items_priced` view, `market_cache.price_source`)
 - Accounts: `account-claims` → `claims-one-per-user`
 - Members: `add-member-combat-level` (lazy-filled on /me)
 - Dream Hub: `discord-live-messages`, `discord-commands-roles`, `achievements`, `assault-personal` (pinned combat setup, season recap state), `kudos`, `dream-pass` (pass scores, frozen seasons, milestones, Discord chat messages + cursors), `party-finder` (leagues, parties, members, party leagues, seekers), `game-stats` (`members.game_stats` skills JSON), `db-housekeeping` (pg_cron log purge + 11:48 daily-activity dispatch), `giveaways` (giveaways + entries, `giveaways-tick`)

@@ -88,9 +88,10 @@ export interface GuideGear {
   slot: string;
   quality: string;
   image: string | null;
-  /** Buy price: market (recent sales) → vendor. Upgraded copies sell higher, so outliers happen. */
+  /** Buy price: sales → history → manual → vendor. Upgraded copies sell higher, so outliers happen. */
   price: number | null;
-  priceFromSales: boolean;
+  /** 'vendor' = lowest possible value, shown with ⚠. */
+  priceSource: 'sales' | 'history' | 'manual' | 'vendor';
   maxTier: number;
   stats: GearStats;
   perTier: GearStats;
@@ -121,7 +122,7 @@ export function toGuideGear(r: GuideGearRaw): GuideGear | null {
     quality: r.quality,
     image: r.image_url,
     price: r.market_price ?? r.vendor_price,
-    priceFromSales: r.market_price_source === 'sales',
+    priceSource: r.market_price_source === 'sales' || r.market_price_source === 'history' || r.market_price_source === 'manual' ? r.market_price_source : 'vendor',
     maxTier: r.max_tier ?? 1,
     stats: toStats(d.stats),
     perTier: toStats(d.tier_modifiers),

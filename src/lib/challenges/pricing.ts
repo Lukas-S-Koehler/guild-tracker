@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { IdleMMOApi } from '@/lib/idlemmo-api';
+import { manualPriceOf, withManual } from '@/lib/manual-prices';
 
 const CACHE_HOURS = 24;
 
@@ -30,13 +31,16 @@ export async function priceItems(
   for (const name of names) {
     const key = name.toLowerCase();
     if (prices[key] !== undefined) continue;
-    const result = await api.getItemPrice(name, opts);
+    // No sales/history → manual price beats the vendor fallback.
+    const raw = await api.getItemPrice(name, opts);
+    const result = withManual(raw, await manualPriceOf(supabase, raw.itemId));
     prices[key] = result.price;
     if (result.price > 0) {
       await supabase.from('market_cache').upsert({
         item_name: key,
         item_id: result.itemId,
         price: result.price,
+        price_source: result.source,
         cached_at: new Date().toISOString(),
       }, { onConflict: 'item_name' });
     }

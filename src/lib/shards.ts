@@ -13,8 +13,10 @@
 
 import { EXP_REWARDS, KILL_REWARDS } from '@/lib/assault-plan-static';
 import { MYTHIC_EGG_ESTIMATE } from '@/lib/combat/hunting-gear';
+import { FEES } from '@/lib/market-fees';
 
-export const MARKET_TAX = 0.12;
+/** Member market tax (non-members pay FEES.free.market). */
+export const MARKET_TAX = FEES.member.market;
 
 export interface ShardExchange {
   key: 'dss' | 'mythic_pet';

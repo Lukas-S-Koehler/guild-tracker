@@ -77,6 +77,26 @@ export default function PriceCacheContent() {
     }
   }
 
+  async function setManual(r: PriceOverviewRow, price: number | null) {
+    if (!r.hashed_id) return;
+    mark(r.key, true);
+    try {
+      const res = await api.fetch('/api/price-cache', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hashed_id: r.hashed_id, price }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setMessage({ type: 'success', text: price === null ? `${r.name}: manual price cleared.` : `${r.name}: manual price ${price.toLocaleString()} g.` });
+      await load(true);
+    } catch (e) {
+      setMessage({ type: 'error', text: `${r.name}: ${e instanceof Error ? e.message : 'failed to save manual price'}` });
+    } finally {
+      mark(r.key, false);
+    }
+  }
+
   async function seed() {
     setSeeding(true);
     setMessage(null);
@@ -198,6 +218,7 @@ export default function PriceCacheContent() {
         onPrice={r => priceRow(r)}
         onTrack={r => priceRow(r, true)}
         onUntrack={untrack}
+        onSetManual={setManual}
       />
 
       <details className="group">

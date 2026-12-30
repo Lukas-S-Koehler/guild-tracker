@@ -21,6 +21,8 @@ export interface PriceOverviewRow {
   checked_at: string | null;
   /** Price comes from the tradable twin. */
   via_tradable: boolean;
+  /** Admin-set price for items without market data (beats vendor, never real sales). */
+  manual_price: number | null;
 }
 
 /** Quality order for sorting (API values, upper case). */

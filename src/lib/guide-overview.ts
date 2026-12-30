@@ -2,6 +2,7 @@
 // and the in-depth page when there is one. Add a deep dive → add its link here.
 
 import type { GameImageRef } from '@/lib/use-game-images';
+import { FEES } from '@/lib/market-fees';
 
 export interface OverviewArea {
   id: string;
@@ -74,6 +75,14 @@ export const OVERVIEW_AREAS: OverviewArea[] = [
     title: 'Gold & skilling',
     text: 'Fishing + Cooking on alts is the standard route, Premium tools first. Dungeons are the long-term top earner.',
     basics: '/guide/new-player#gold',
+  },
+  {
+    id: 'market',
+    emoji: '⚖️',
+    image: { item: '30 Days Membership Pack' },
+    title: 'Market & trading',
+    text: `Membership can be bought with gold (live price). Market tax ${Math.round(FEES.member.market * 100)}% (${Math.round(FEES.free.market * 100)}% free); player trades tax items at vendor value, so rare items are traded, not listed.`,
+    deep: { label: 'Market & Trading', href: '/guide/market' },
   },
   {
     id: 'shards',

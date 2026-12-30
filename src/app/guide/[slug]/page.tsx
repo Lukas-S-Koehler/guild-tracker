@@ -10,6 +10,7 @@ import GuideTabs from '@/components/guide/GuideTabs';
 import PetStatsTable from '@/components/guide/PetStatsTable';
 import PetGallery from '@/components/guide/PetGallery';
 import { GearHands, GearOverview, GearSlots, GearUpgrades, GearWeights } from '@/components/guide/GearGuide';
+import { MarketMembership, MarketTradeCalc, MarketTradeItems } from '@/components/guide/MarketGuide';
 
 function GuideDoc({ slug }: { slug: string }) {
   const page = guidePage(slug);
@@ -52,7 +53,7 @@ function GuideDoc({ slug }: { slug: string }) {
             ))}
           </nav>
           {page.sections.map((s) => (
-            <GuideSectionCard key={s.id} section={s}>
+            <GuideSectionCard key={s.id} section={s} lead={s.webExtra === 'market-membership' ? <MarketMembership /> : undefined}>
               {s.webExtra === 'pet-stats' && <PetStatsTable />}
               {s.webExtra === 'pet-gallery' && <PetGallery />}
               {s.webExtra === 'gear-overview' && <GearOverview />}
@@ -60,6 +61,8 @@ function GuideDoc({ slug }: { slug: string }) {
               {s.webExtra === 'gear-weights' && <GearWeights />}
               {s.webExtra === 'gear-slots' && <GearSlots />}
               {s.webExtra === 'gear-upgrades' && <GearUpgrades />}
+              {s.webExtra === 'market-trade-items' && <MarketTradeItems />}
+              {s.webExtra === 'market-trade-calc' && <MarketTradeCalc />}
             </GuideSectionCard>
           ))}
           {page.kind === 'new-player' && <SignInPrompt />}

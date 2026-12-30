@@ -6,6 +6,7 @@ import { IdleMMOApi } from '@/lib/idlemmo-api';
 import { nameKey } from '@/lib/item-catalog';
 import { loadCatalogRefs, priceOne, runPriceSync, seedTrackedNames, supportsCheckedAt } from '@/lib/price-sync';
 import type { PriceOverviewRow } from '@/lib/price-overview';
+import { isMarketSource, loadManualPrices } from '@/lib/manual-prices';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -45,9 +46,10 @@ export async function GET(req: NextRequest) {
   const supabase = createAdminClient();
 
   const withChecked = await supportsCheckedAt(supabase);
-  const [cache, items] = await Promise.all([
+  const [cache, items, manual] = await Promise.all([
     selectAll<CacheRow>(supabase, 'market_cache', `item_name, item_id, price, price_source, cached_at${withChecked ? ', last_checked_at' : ''}`),
     selectAll<ItemRow>(supabase, 'items', 'hashed_id, name, name_key, image_url, type, category, quality, is_tradeable, tags, tradable_hashed_id, vendor_price'),
+    loadManualPrices(supabase),
   ]);
   if (cache.error) return NextResponse.json({ error: cache.error }, { status: 500 });
 
@@ -66,7 +68,12 @@ export async function GET(req: NextRequest) {
     const own = untradable ? undefined : byId.get(i.hashed_id) ?? byName.get(i.name_key);
     if (own) used.add(own.item_name);
     const twin = untradable && i.tradable_hashed_id ? byId.get(i.tradable_hashed_id) : undefined;
-    const src = own && own.price > 0 ? own : twin && twin.price > 0 ? twin : undefined;
+    const found = own && own.price > 0 ? own : twin && twin.price > 0 ? twin : undefined;
+    const man = manual.get(i.hashed_id) ?? null;
+    // Manual beats a vendor fallback (e.g. untradable crystals with no market at all).
+    const src = man && !isMarketSource(found?.price_source)
+      ? { price: man, price_source: 'manual', cached_at: found?.cached_at ?? null }
+      : found;
     rows.push({
       key: i.hashed_id,
       hashed_id: i.hashed_id,
@@ -84,7 +91,8 @@ export async function GET(req: NextRequest) {
       price_source: src?.price_source ?? null,
       priced_at: src ? src.cached_at : null,
       checked_at: own?.last_checked_at ?? null,
-      via_tradable: !own && !!src,
+      via_tradable: !own && !!found && src === found,
+      manual_price: man,
     });
   }
   // Price rows the catalog doesn't know (typos, renamed items, catalog not synced yet).
@@ -94,7 +102,7 @@ export async function GET(req: NextRequest) {
       key: `cache:${c.item_name}`, hashed_id: null, name: c.item_name, image_url: null, type: null, category: null, quality: null,
       is_tradeable: null, tags: ['not-in-catalog'], tradable_name: null, vendor_price: null, cache_name: c.item_name,
       price: c.price > 0 ? c.price : null, price_source: c.price_source, priced_at: c.price > 0 ? c.cached_at : null,
-      checked_at: c.last_checked_at ?? null, via_tradable: false,
+      checked_at: c.last_checked_at ?? null, via_tradable: false, manual_price: null,
     });
   }
 
@@ -157,6 +165,51 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ error: 'Provide item_name, hashed_id, seed_potions or sync_all' }, { status: 400 });
+}
+
+// PUT /api/price-cache — { hashed_id, price: number | null, note? }: set or clear a manual price.
+// Applied to the item's market_cache row right away unless that row has real sales/history.
+export async function PUT(req: NextRequest) {
+  const auth = await verifySuperAdmin(req);
+  if (isErrorResponse(auth)) return auth;
+  const body = await req.json();
+  const hashedId = body.hashed_id as string | undefined;
+  if (!hashedId) return NextResponse.json({ error: 'hashed_id required' }, { status: 400 });
+  const price = body.price === null || body.price === '' ? null : Math.round(Number(body.price));
+  if (price !== null && !(price > 0)) return NextResponse.json({ error: 'price must be > 0 or null' }, { status: 400 });
+
+  const supabase = createAdminClient();
+  const { data: item } = await supabase.from('items').select('name_key, vendor_price, is_tradeable').eq('hashed_id', hashedId).maybeSingle();
+  if (!item) return NextResponse.json({ error: 'Unknown item' }, { status: 404 });
+
+  if (price === null) {
+    const { error } = await supabase.from('item_manual_prices').delete().eq('hashed_id', hashedId);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    // Back to the vendor fallback until the next sync finds sales.
+    await supabase.from('market_cache')
+      .update({ price: item.vendor_price ?? 0, price_source: item.vendor_price ? 'vendor' : null })
+      .eq('item_id', hashedId).eq('price_source', 'manual');
+    return NextResponse.json({ cleared: true });
+  }
+
+  const { error } = await supabase.from('item_manual_prices').upsert({
+    hashed_id: hashedId, price, note: typeof body.note === 'string' ? body.note.slice(0, 200) : null,
+    set_by: auth.user.id, updated_at: new Date().toISOString(),
+  }, { onConflict: 'hashed_id' });
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  if (item.is_tradeable !== false) {
+    const { data: rows } = await supabase.from('market_cache').select('item_name, price_source').eq('item_id', hashedId);
+    const now = new Date().toISOString();
+    if (!rows?.length) {
+      await supabase.from('market_cache').upsert({ item_name: item.name_key, item_id: hashedId, price, price_source: 'manual', cached_at: now }, { onConflict: 'item_name' });
+    } else {
+      for (const r of rows.filter((x) => !isMarketSource(x.price_source))) {
+        await supabase.from('market_cache').update({ price, price_source: 'manual', cached_at: now }).eq('item_name', r.item_name);
+      }
+    }
+  }
+  return NextResponse.json({ price });
 }
 
 // DELETE /api/price-cache — stop tracking one price row

@@ -4,15 +4,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Download, Loader2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Download, Loader2, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { QUALITY_ORDER, qualityRank, type PriceOverviewRow } from '@/lib/price-overview';
+import { parseGold } from '@/lib/market-fees';
 
 const FILTERS_KEY = 'admin:prices:filters:v1';
 const PAGE = 100;
 const STALE_DAYS = 7;
 
 type Trade = 'all' | 'tradable' | 'untradable';
-type Status = 'all' | 'priced' | 'no-price' | 'stale' | 'tracked' | 'untracked' | 'not-in-catalog';
+type Status = 'all' | 'priced' | 'no-price' | 'no-market' | 'manual' | 'stale' | 'tracked' | 'untracked' | 'not-in-catalog';
 type Sort = 'name' | 'price-desc' | 'price-asc' | 'quality' | 'stalest' | 'category';
 interface Filters { q: string; category: string; quality: string; trade: Trade; status: Status; source: string; tags: string[]; sort: Sort }
 const DEFAULT_FILTERS: Filters = { q: '', category: '', quality: '', trade: 'all', status: 'all', source: '', tags: [], sort: 'name' };
@@ -44,6 +45,46 @@ function age(iso: string | null): { label: string; color: string } {
   return { label: `${Math.floor(d)}d`, color: 'text-red-500' };
 }
 const isStale = (r: PriceOverviewRow) => r.price !== null && ageDays(r.priced_at) >= STALE_DAYS;
+/** No sales / history: vendor fallback, nothing, or a manual price. Needs a human price. */
+const noMarket = (r: PriceOverviewRow) => r.hashed_id !== null && r.price_source !== 'sales' && r.price_source !== 'history';
+
+/** Inline manual price editor: "16.5m", "2500", "300k". Empty = clear. */
+function ManualPrice({ r, onSave }: { r: PriceOverviewRow; onSave: (price: number | null) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState('');
+  if (!r.hashed_id) return null;
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        onClick={() => { setVal(r.manual_price ? String(r.manual_price) : ''); setEditing(true); }}
+        className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs tabular-nums hover:bg-muted ${r.manual_price ? 'text-cyan-600 dark:text-cyan-400' : 'text-muted-foreground'}`}
+        title="Manual price: used when there are no sales or history (beats vendor)"
+      >
+        {r.manual_price ? `${fmt(r.manual_price)} g` : 'Set'} <Pencil className="h-3 w-3" />
+      </button>
+    );
+  }
+  const parsed = val.trim() === '' ? null : parseGold(val);
+  const invalid = val.trim() !== '' && parsed === null;
+  const save = () => { if (!invalid) { onSave(parsed); setEditing(false); } };
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Input
+        autoFocus
+        value={val}
+        onChange={e => setVal(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(false); }}
+        placeholder="e.g. 16.5m"
+        className={`h-7 w-24 text-xs ${invalid ? 'border-red-500' : ''}`}
+      />
+      <Button size="sm" variant="ghost" className="h-7 px-1.5" onClick={save} disabled={invalid} title={parsed === null ? 'Clear manual price' : 'Save'}>
+        <Check className="h-3 w-3" />
+      </Button>
+      <Button size="sm" variant="ghost" className="h-7 px-1.5" onClick={() => setEditing(false)} title="Cancel"><X className="h-3 w-3" /></Button>
+    </span>
+  );
+}
 
 function loadFilters(): Filters {
   try { return { ...DEFAULT_FILTERS, ...JSON.parse(localStorage.getItem(FILTERS_KEY) ?? '{}') }; } catch { return DEFAULT_FILTERS; }
@@ -51,10 +92,10 @@ function loadFilters(): Filters {
 
 function toCsv(rows: PriceOverviewRow[]): string {
   const esc = (v: unknown) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const head = ['name', 'hashed_id', 'type', 'category', 'quality', 'tradeable', 'tradable_twin', 'price', 'price_source', 'via_tradable', 'priced_at', 'vendor_price', 'tracked', 'tags'];
+  const head = ['name', 'hashed_id', 'type', 'category', 'quality', 'tradeable', 'tradable_twin', 'price', 'price_source', 'via_tradable', 'priced_at', 'vendor_price', 'manual_price', 'tracked', 'tags'];
   return [head.join(','), ...rows.map(r => [
     r.name, r.hashed_id, r.type, r.category, r.quality, r.is_tradeable, r.tradable_name, r.price, r.price_source, r.via_tradable,
-    r.priced_at, r.vendor_price, !!r.cache_name, r.tags.join(' '),
+    r.priced_at, r.vendor_price, r.manual_price, !!r.cache_name, r.tags.join(' '),
   ].map(esc).join(','))].join('\n');
 }
 
@@ -65,13 +106,14 @@ const Select = ({ value, onChange, children, label }: { value: string; onChange:
 );
 
 /** Every catalog item with its price: filter, sort, price now, track/untrack, export. */
-export default function PriceOverview({ rows, loading, busy, onPrice, onTrack, onUntrack }: {
+export default function PriceOverview({ rows, loading, busy, onPrice, onTrack, onUntrack, onSetManual }: {
   rows: PriceOverviewRow[];
   loading: boolean;
   busy: Set<string>;
   onPrice: (r: PriceOverviewRow) => void;
   onTrack: (r: PriceOverviewRow) => void;
   onUntrack: (r: PriceOverviewRow) => void;
+  onSetManual: (r: PriceOverviewRow, price: number | null) => void;
 }) {
   const [f, setF] = useState<Filters>(DEFAULT_FILTERS);
   const [shown, setShown] = useState(PAGE);
@@ -95,6 +137,8 @@ export default function PriceOverview({ rows, loading, busy, onPrice, onTrack, o
       switch (f.status) {
         case 'priced': return r.price !== null;
         case 'no-price': return r.price === null;
+        case 'no-market': return noMarket(r);
+        case 'manual': return r.manual_price !== null;
         case 'stale': return isStale(r);
         case 'tracked': return !!r.cache_name;
         case 'untracked': return !r.cache_name && r.hashed_id !== null && r.is_tradeable !== false;
@@ -131,7 +175,9 @@ export default function PriceOverview({ rows, loading, busy, onPrice, onTrack, o
         <CardTitle>Item prices</CardTitle>
         <CardDescription>
           Every item in the catalog. Untradable items show their tradable version&apos;s price. &quot;Tracked&quot; = re-priced by the daily sync.
-          Vendor prices can be far below real value.
+          Order: recent sales → history → <span className="text-cyan-600 dark:text-cyan-400">manual</span> → <span className="font-semibold text-orange-500">vendor ⚠</span>.
+          Rare items with no sales are mostly traded player-to-player (trade tax only counts vendor value), so set a manual price:
+          vendor is the lowest possible value and often far too low. Status → &quot;No market data&quot; lists them.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -154,6 +200,8 @@ export default function PriceOverview({ rows, loading, busy, onPrice, onTrack, o
             <option value="all">Any status</option>
             <option value="priced">Has price</option>
             <option value="no-price">No price</option>
+            <option value="no-market">No market data (needs manual)</option>
+            <option value="manual">Manual price set</option>
             <option value="stale">Stale (&gt;{STALE_DAYS}d)</option>
             <option value="tracked">Tracked daily</option>
             <option value="untracked">Not tracked (tradable)</option>
@@ -209,6 +257,7 @@ export default function PriceOverview({ rows, loading, busy, onPrice, onTrack, o
                   <th className="text-left py-2 pr-3 font-medium">Category</th>
                   <th className="text-right py-2 pr-3 font-medium">Price</th>
                   <th className="text-left py-2 pr-3 font-medium">Source</th>
+                  <th className="text-left py-2 pr-3 font-medium">Manual</th>
                   <th className="text-left py-2 pr-3 font-medium">Age</th>
                   <th className="text-right py-2 font-medium">Actions</th>
                 </tr>
@@ -244,11 +293,18 @@ export default function PriceOverview({ rows, loading, busy, onPrice, onTrack, o
                         {r.price !== null ? `${fmt(r.price)} g` : <span className="text-muted-foreground">—</span>}
                       </td>
                       <td className="py-1.5 pr-3 text-xs whitespace-nowrap">
-                        {r.price_source && (
-                          <span className={r.price_source === 'vendor' ? 'text-orange-500' : 'text-muted-foreground'}>{r.price_source}</span>
+                        {r.price_source === 'vendor' ? (
+                          <span className="inline-flex items-center gap-0.5 font-semibold text-orange-500" title="Vendor fallback: lowest possible value, set a manual price">
+                            <AlertTriangle className="h-3 w-3" /> vendor
+                          </span>
+                        ) : r.price_source && (
+                          <span className={r.price_source === 'manual' ? 'text-cyan-600 dark:text-cyan-400' : 'text-muted-foreground'}>{r.price_source}</span>
                         )}
                         {r.via_tradable && <span className="ml-1 text-muted-foreground">(via tradable)</span>}
                         {!r.cache_name && canPrice && r.hashed_id && <span className="ml-1 text-muted-foreground/70">untracked</span>}
+                      </td>
+                      <td className="py-1.5 pr-3 whitespace-nowrap">
+                        {(r.manual_price !== null || noMarket(r)) && <ManualPrice r={r} onSave={p => onSetManual(r, p)} />}
                       </td>
                       <td className={`py-1.5 pr-3 text-xs ${a.color}`}>{a.label}</td>
                       <td className="py-1.5 text-right whitespace-nowrap">

@@ -6,6 +6,8 @@
 
 import { PET_SECTIONS, PET_SHEET_URL, BUZZ_PETS_URL } from '@/lib/guide-pets';
 import { GEAR_SECTIONS } from '@/lib/guide-gear';
+import { MARKET_SECTIONS } from '@/lib/guide-market';
+import { FEES } from '@/lib/market-fees';
 import type { GameImageRef } from '@/lib/use-game-images';
 export { PET_SHEET_URL, BUZZ_PETS_URL };
 
@@ -16,13 +18,16 @@ export type GuideBlock =
   | { type: 'list'; items: string[]; ordered?: boolean }
   | { type: 'callout'; tone: 'tip' | 'warn' | 'info'; title?: string; text: string }
   | { type: 'table'; head: string[]; rows: string[][] }
-  | { type: 'links'; links: { label: string; url: string; note?: string }[] };
+  | { type: 'links'; links: { label: string; url: string; note?: string }[] }
+  /** Collapsible group, closed by default on the web (Discord prints it in full). */
+  | { type: 'fold'; title: string; blocks: GuideBlock[] };
 
 export interface GuideSection {
   /** Stable anchor: /guide/<page>#id. Don't rename, people share these links. */
   id: string;
   /** Extra interactive content rendered on the web only (Discord gets the blocks). */
-  webExtra?: 'pet-stats' | 'pet-gallery' | 'gear-overview' | 'gear-hands' | 'gear-weights' | 'gear-slots' | 'gear-upgrades';
+  webExtra?: 'pet-stats' | 'pet-gallery' | 'gear-overview' | 'gear-hands' | 'gear-weights' | 'gear-slots' | 'gear-upgrades'
+    | 'market-membership' | 'market-trade-items' | 'market-trade-calc';
   emoji: string;
   title: string;
   blurb: string;
@@ -51,7 +56,7 @@ const NEW_PLAYER_SECTIONS: GuideSection[] = [
         type: 'list',
         ordered: true,
         items: [
-          '**Membership Scroll** — top priority. Longer idle time (8h), tax savings, faster power-hunt cooldown and more. Perks are listed in the in-game menu.',
+          `**Membership Scroll** — top priority, and you can **buy it with gold** on the market. Longer idle time (8h), +10% efficiency, lower taxes (market ${Math.round(FEES.member.market * 100)}% instead of ${Math.round(FEES.free.market * 100)}%), faster power-hunt cooldown and more. Live price + every perk: [Market & Trading](/guide/market#market-membership).`,
           '**3 active characters** — 1 main (combat) + 2 skilling alts. Every day without your 2nd alt costs you **~50k gold**.',
           '**Start levelling pets** — cheap white pets on day 1, pet mastery runs in the background while you skill. See [Early Pets](/guide/pets#pets-early).',
           '**Skill your main first** — mine coal for 24–48h. Sells instantly for starter gold and gives free **STR / DEF** exp.',
@@ -726,6 +731,15 @@ export const GUIDE_PAGES: GuidePage[] = [
     sections: GEAR_SECTIONS,
   },
   {
+    slug: 'market',
+    emoji: '💰',
+    title: 'Market & Trading In Depth',
+    image: { item: '30 Days Membership Pack' },
+    blurb: 'Membership with gold (live price), market / trade / auction taxes, and when a player trade beats the market.',
+    kind: 'deep-dive',
+    sections: MARKET_SECTIONS,
+  },
+  {
     slug: 'tools',
     emoji: '🔗',
     title: 'Tools & Links',
@@ -795,6 +809,8 @@ function blockToDiscord(b: GuideBlock, siteUrl: string): string {
       return b.links
         .map((l) => `- 🔗 [${l.label}](<${absolutize(l.url, siteUrl)}>)${l.note ? ` — ${l.note}` : ''}`)
         .join('\n');
+    case 'fold':
+      return [`**${b.title}**`, ...b.blocks.map((x) => blockToDiscord(x, siteUrl))].join('\n');
   }
 }
 

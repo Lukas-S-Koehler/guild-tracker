@@ -1,10 +1,10 @@
 import { EXTRA_DEEP_DIVES, GUIDE_PAGES, pageHref } from '@/lib/game-guide';
 
 /**
- * Guide access: the overview, the New Player Guide and Tools & Links are public (signed out too).
+ * Guide access: the overview, the New Player Guide, Market & Trading and Tools & Links are public (signed out too).
  * In-depth guides need an account: signed-out visitors get a sign-in prompt instead.
  */
-export const PUBLIC_GUIDE_PATHS = ['/guide', '/guide/new-player', '/guide/tools'];
+export const PUBLIC_GUIDE_PATHS = ['/guide', '/guide/new-player', '/guide/market', '/guide/tools'];
 export const isPublicGuide = (href: string) => PUBLIC_GUIDE_PATHS.includes(href.split('#')[0]);
 export const loginHref = (next: string) => `/login?next=${encodeURIComponent(next)}`;
 export const signupHref = (next: string) => `/signup?next=${encodeURIComponent(next)}`;

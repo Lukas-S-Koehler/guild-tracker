@@ -757,7 +757,8 @@ function ItemTable({ rows, ctx, tags, note, anchors = false }: { rows: ItemRow[]
               'cost',
               <>
                 {fmtGold(r.cost)}
-                {!r.g.priceFromSales && <span className="text-muted-foreground">*</span>}
+                {r.g.priceSource === 'vendor' && <span className="font-bold text-orange-500" title="Vendor price: no sales, real value is likely much higher">⚠</span>}
+                {r.g.priceSource === 'manual' && <span className="text-cyan-600 dark:text-cyan-400" title="Manual price: no market sales, set by Dream staff">~</span>}
               </>,
               `Buy ${fmtGold(r.g.price)}${r.up ? ` + upgrades ${fmtGold(r.up)} (${upgradeMaterials(r.g, r.tier).map((m) => `${m.total}× ${m.name}`).join(', ')})` : ''}`
             )}
@@ -938,7 +939,7 @@ export function GearSlots() {
       )}
       <p className="text-[11px] text-muted-foreground">
         Kills/h and survive = change vs what you wear now in this slot (weapons keep their partner hand), over {targetLabel(ctx.target, ctx.data.enemies)}. Items you own only cost their remaining upgrades.
-        ⬆ = worth upgrading (BiS 1–{UPGRADE_WORTHY_RANK.MYTHIC} Mythic, 1–{UPGRADE_WORTHY_RANK.LEGENDARY} Legendary). * = vendor price, no recent sales.
+        ⬆ = worth upgrading (BiS 1–{UPGRADE_WORTHY_RANK.MYTHIC} Mythic, 1–{UPGRADE_WORTHY_RANK.LEGENDARY} Legendary). ~ = manual price (no market sales). <span className="font-semibold text-orange-500">⚠ = vendor price</span>: no sales and no manual price, real value is likely far higher.
       </p>
     </div>
   );

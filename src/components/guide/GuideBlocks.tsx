@@ -138,6 +138,18 @@ export function Block({ b, sectionId = '' }: { b: GuideBlock; sectionId?: string
           </table>
         </div>
       );
+    case 'fold':
+      return (
+        <details className="group rounded-lg border">
+          <summary className="flex cursor-pointer select-none items-center gap-2 px-3 py-2 font-medium text-foreground hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
+            <span className="text-muted-foreground transition-transform group-open:rotate-90">▸</span>
+            {b.title}
+          </summary>
+          <div className="grid gap-3 border-t p-3 md:grid-cols-2">
+            {b.blocks.map((x, i) => <Block key={i} b={x} sectionId={sectionId} />)}
+          </div>
+        </details>
+      );
     case 'links':
       return (
         <ul className="space-y-1.5">
@@ -172,8 +184,8 @@ export function CopyDiscord({ section }: { section: GuideSection }) {
   );
 }
 
-/** One guide section as a card: title, blurb, Discord copy, blocks, optional extra content (tools). */
-export function GuideSectionCard({ section, children }: { section: GuideSection; children?: ReactNode }) {
+/** One guide section as a card: title, blurb, Discord copy, blocks, optional extra content (tools). `lead` renders above the blocks. */
+export function GuideSectionCard({ section, children, lead }: { section: GuideSection; children?: ReactNode; lead?: ReactNode }) {
   return (
     <Card id={section.id} className="scroll-mt-20">
       <CardHeader className="pb-3">
@@ -190,6 +202,7 @@ export function GuideSectionCard({ section, children }: { section: GuideSection;
         </div>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
+        {lead}
         {section.blocks.map((b, i) => (
           <Fragment key={i}><Block b={b} sectionId={section.id} /></Fragment>
         ))}
