@@ -1,6 +1,9 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { REQUIREMENT_MODES, policyFromSettings, policySummary, type ExcludedMember, type ExemptRank, type RequirementMode } from '@/lib/activity-policy';
+import NotJudgedPanel from '@/components/admin/NotJudgedPanel';
+import { useSearchParams } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -54,6 +57,12 @@ interface GuildSettings {
   overflow_limit: number;
   /** Raid keys from src/lib/raids.ts. Empty = default (raid matching min level). */
   raids: string[];
+  /** Activity policy (src/lib/activity-policy.ts). */
+  requirement_mode: RequirementMode;
+  raid_requirement: number;
+  /** Shown in the summary only; edited and saved on the Not judged tab. */
+  exempt_min_rank: ExemptRank;
+  activity_excluded: ExcludedMember[];
 }
 
 interface Building {
@@ -206,6 +215,10 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAs
     overflow_enabled: true,
     overflow_limit: 10000,
     raids: [],
+    requirement_mode: 'gold',
+    raid_requirement: 0,
+    exempt_min_rank: 'DEPUTY',
+    activity_excluded: [],
   });
   const [minLevel, setMinLevel] = useState<number>(currentMinLevel);
   const [isAssault, setIsAssault] = useState<boolean>(currentIsAssault);
@@ -243,6 +256,10 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAs
             overflow_enabled: data.settings?.overflow_enabled ?? true,
             overflow_limit: data.settings?.overflow_limit ?? 10000,
             raids: Array.isArray(data.settings?.raids) ? data.settings.raids : [],
+            requirement_mode: policyFromSettings(data.settings).mode,
+            raid_requirement: policyFromSettings(data.settings).raidRequirement,
+            exempt_min_rank: policyFromSettings(data.settings).exemptMinRank,
+            activity_excluded: policyFromSettings(data.settings).excluded,
           });
         }
         if (buildingsRes.ok) {
@@ -303,6 +320,8 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAs
             overflow_enabled: settings.overflow_enabled,
             overflow_limit: settings.overflow_limit,
             raids: settings.raids,
+            requirement_mode: settings.requirement_mode,
+            raid_requirement: settings.raid_requirement,
           },
         }, { guildId }),
         // is_active is NOT saved here: it has its own confirmed toggle (GuildActiveStatus).
@@ -366,7 +385,10 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAs
       {/* Two independent columns (not grid rows): the tall Activity policy on the left, the short
           sections stacked on the right, so no row stretches and leaves empty space. */}
       <div className="grid gap-4 lg:grid-cols-2 items-start">
-        <Section title="Requirement & bank" desc="What members must donate. Checked once a day at 11:48 UTC.">
+        <Section title="Activity policy" desc="What members must do. The daily check (11:48 UTC), warnings and the activity grid all use these rules.">
+          <div className="rounded-md border border-crystal/20 bg-crystal/5 px-3 py-2 text-xs text-muted-foreground space-y-0.5">
+            {policySummary(policyFromSettings(settings, settings.donation_requirement)).map((l) => <p key={l}>{l}</p>)}
+          </div>
           <div className="flex gap-4">
             {(['daily', 'weekly'] as const).map((p) => (
               <label key={p} className="flex items-center gap-1.5 text-sm cursor-pointer">
@@ -376,6 +398,27 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAs
             ))}
           </div>
           <div className="flex flex-wrap gap-4">
+            <div>
+              <Label className="text-xs text-muted-foreground">Members must reach</Label>
+              <select
+                value={settings.requirement_mode}
+                onChange={(e) => set('requirement_mode', e.target.value as RequirementMode)}
+                className="mt-1 block h-9 rounded-md border bg-background px-2 text-sm"
+              >
+                {REQUIREMENT_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+            </div>
+            {settings.requirement_mode !== 'gold' && (
+              <div>
+                <Label className="text-xs text-muted-foreground">Raid minimum (per {weekly ? 'week' : 'day'})</Label>
+                <Input type="number" min={0} value={settings.raid_requirement} onChange={(e) => set('raid_requirement', numberInput(e.target.value))} className="mt-1 w-28" />
+              </div>
+            )}
+          </div>
+          {settings.requirement_mode !== 'gold' && settings.raid_requirement <= 0 && (
+            <p className="text-xs text-amber-400">Set a raid minimum above 0, or the raid part is off{settings.requirement_mode === 'raids' ? ' and nobody can fall short' : ''}.</p>
+          )}
+          <div className={`flex flex-wrap gap-4 ${settings.requirement_mode === 'raids' ? 'opacity-50' : ''}`}>
             <div>
               <Label className="text-xs text-muted-foreground">Daily requirement (gold)</Label>
               <Input type="number" value={settings.donation_requirement} onChange={(e) => set('donation_requirement', numberInput(e.target.value))} className="mt-1 w-36" />
@@ -736,7 +779,10 @@ export default function AdminPageContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Deep links: /admin?tab=guilds&guild=<id>&view=settings|not-judged|access|alts (activity page uses them).
+  const params = useSearchParams();
+  const [selectedId, setSelectedId] = useState<string | null>(params.get('guild'));
+  const [view, setView] = useState<string>(params.get('view') ?? 'settings');
 
   // Add user form state
   const [addingToGuild, setAddingToGuild] = useState<string | null>(null);
@@ -783,7 +829,7 @@ export default function AdminPageContent() {
       const data = await res.json();
       const list: Guild[] = Array.isArray(data) ? data : [];
       setGuilds(list);
-      setSelectedId((cur) => cur ?? (list.find((g) => g.is_active ?? true) ?? list[0])?.id ?? null);
+      setSelectedId((cur) => (cur && list.some((g) => g.id === cur) ? cur : (list.find((g) => g.is_active ?? true) ?? list[0])?.id ?? null));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load guilds');
     } finally {
@@ -939,9 +985,10 @@ export default function AdminPageContent() {
           </CardHeader>
           <CardContent className="space-y-4">
             <GuildActiveStatus guild={guild} onChanged={fetchGuilds} />
-            <Tabs defaultValue="settings">
+            <Tabs value={view} onValueChange={setView}>
               <TabsList>
                 <TabsTrigger value="settings">Settings</TabsTrigger>
+                <TabsTrigger value="not-judged">Not judged</TabsTrigger>
                 <TabsTrigger value="access">Site access ({guild.members.length})</TabsTrigger>
                 <TabsTrigger value="alts">Alts</TabsTrigger>
               </TabsList>
@@ -954,6 +1001,10 @@ export default function AdminPageContent() {
                   currentIsAssault={guild.is_assault ?? false}
                   onSaved={fetchGuilds}
                 />
+              </TabsContent>
+
+              <TabsContent value="not-judged" className="pt-3">
+                <NotJudgedPanel guildId={guild.id} />
               </TabsContent>
 
               <TabsContent value="access" className="pt-3 space-y-3">

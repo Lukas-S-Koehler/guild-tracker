@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase-server';
 import { verifyAuthOrPublic, isErrorResponse } from '@/lib/auth-helpers';
-import { getWarningInfo, getEffectiveDaysInactive, findLastMetWeek, getISOWeekKey, getWeekStart, getWeekSunday, getWeekKeyRange, RequirementPeriod } from '@/lib/warning-calculator';
+import { bankCovers, exemptIdsFor, lastMetWeekSunday, policyFromSettings, weekMet } from '@/lib/activity-policy';
+import { getWarningInfo, getEffectiveDaysInactive, getISOWeekKey, getWeekStart, getWeekSunday, getWeekKeyRange, RequirementPeriod } from '@/lib/warning-calculator';
 
 export const dynamic = 'force-dynamic';
 
@@ -165,6 +166,9 @@ export async function GET(req: NextRequest) {
   const guildName: string = configRow?.guild_name ?? guildId;
   const overflowEnabled: boolean = configRow?.settings?.overflow_enabled ?? true;
   const overflowLimit: number = configRow?.settings?.overflow_limit ?? 10000;
+  const policy = policyFromSettings(configRow?.settings, configRow?.donation_requirement);
+  // Bank coverage of days/weeks without enough activity only applies when gold alone satisfies the policy.
+  const bankWalks = overflowEnabled && bankCovers(policy);
 
   const now = new Date();
 
@@ -227,7 +231,7 @@ export async function GET(req: NextRequest) {
       existing.bank_balance_after = log.bank_balance_after ?? 0; // last day's balance in week
       // Recompute met based on accumulated total
       const total = depositsOnly ? existing.deposits : (existing.gold + existing.deposits);
-      existing.met = total >= weeklyReq;
+      existing.met = weekMet(policy, total, existing.raids);
       memberMap.set(weekKey, existing);
       rawLogsMap.set(log.member_id, memberMap);
     }
@@ -235,7 +239,7 @@ export async function GET(req: NextRequest) {
     rawLogsMap.forEach((weekMap, memberId) => {
       weekMap.forEach((entry, wk) => {
         const total = depositsOnly ? entry.deposits : (entry.deposits + entry.gold);
-        entry.met = total >= weeklyReq;
+        entry.met = weekMet(policy, total, entry.raids);
         weekMap.set(wk, entry);
       });
       rawLogsMap.set(memberId, weekMap);
@@ -363,22 +367,26 @@ export async function GET(req: NextRequest) {
     // Fetch all logs for weekly calculation (need more than just 7 weeks for inactivity)
     const { data: allLogs } = await supabase
       .from('daily_logs')
-      .select('member_id, log_date, deposits_gold, gold_donated')
+      .select('member_id, log_date, deposits_gold, gold_donated, raids')
       .eq('guild_id', guildId)
       .in('member_id', memberIds)
       .lte('log_date', todayStr)
       .order('log_date', { ascending: false })
       .limit(1000);
 
+    const weeklyRaids = new Map<string, Map<string, number>>();
     for (const log of allLogs ?? []) {
       const goldVal = depositsOnly ? (log.deposits_gold ?? 0) : ((log.gold_donated ?? 0) + (log.deposits_gold ?? 0));
       const wk = getISOWeekKey(log.log_date);
       const mw = weeklyMap.get(log.member_id) ?? new Map<string, number>();
       mw.set(wk, (mw.get(wk) ?? 0) + goldVal);
       weeklyMap.set(log.member_id, mw);
+      const rw = weeklyRaids.get(log.member_id) ?? new Map<string, number>();
+      rw.set(wk, (rw.get(wk) ?? 0) + (log.raids ?? 0));
+      weeklyRaids.set(log.member_id, rw);
     }
     weeklyMap.forEach((weeks, memberId) => {
-      const lastMetSunday = findLastMetWeek(Object.fromEntries(Array.from(weeks.entries())), weeklyReq);
+      const lastMetSunday = lastMetWeekSunday(policy, weeks, weeklyRaids.get(memberId) ?? new Map());
       if (lastMetSunday) {
         lastActivityMap.set(memberId, lastMetSunday.toISOString().split('T')[0]);
       }
@@ -562,7 +570,7 @@ export async function GET(req: NextRequest) {
   }
 
   // Update lastActivityMap for periods covered by individual bank
-  if (period === 'daily') {
+  if (period === 'daily' && bankWalks) {
     for (const [memberId, colMap] of Array.from(inferredBankMap)) {
       for (const [col, inferred] of Array.from(colMap)) {
         if (inferred.met_requirement) {
@@ -574,7 +582,7 @@ export async function GET(req: NextRequest) {
   }
   if (period === 'weekly') {
     // Inferred bank coverage (empty weeks)
-    for (const [memberId, colMap] of Array.from(inferredBankMap)) {
+    for (const [memberId, colMap] of Array.from(bankWalks ? inferredBankMap : [])) {
       for (const [col, inferred] of Array.from(colMap)) {
         if (inferred.met_requirement) {
           const sunday = getWeekSunday(col);
@@ -608,10 +616,12 @@ export async function GET(req: NextRequest) {
 
     if (altIds.length > 0) {
       const groupIds = [memberId, ...altIds];
-      const groupCoverage = computeSharedBankCoverage(
-        groupIds, columns, rawLogsMap, preWindowBalances,
-        overflowLimit, effectiveReq, depositsOnly, lastActivityMap
-      );
+      const groupCoverage = bankWalks
+        ? computeSharedBankCoverage(
+            groupIds, columns, rawLogsMap, preWindowBalances,
+            overflowLimit, effectiveReq, depositsOnly, lastActivityMap
+          )
+        : new Map(groupIds.map((id) => [id, new Map<string, number>()]));
       for (const [id, cols] of Array.from(groupCoverage)) {
         sharedBankCoveredMap.set(id, cols);
         processedInGroup.add(id);
@@ -686,10 +696,12 @@ export async function GET(req: NextRequest) {
 
   const summary = { safe: 0, warn1: 0, warn2: 0, kick: 0 };
 
+  // Not judged: exempt rank + exclude list and their same-guild alts (activity policy).
+  const exemptIds = exemptIdsFor(policy, members, mainToAlts, altToMain);
   const resultMembers: OverviewMember[] = members
     .filter((m) => {
       if (!m.ign || m.ign.toLowerCase().includes('raw activity') || m.ign.toLowerCase().includes('log')) return false;
-      if (m.position === 'LEADER' || m.position === 'DEPUTY') return false;
+      if (exemptIds.has(m.id)) return false;
       if (m.hashed_id && ADMIN_HASHED_IDS.has(m.hashed_id)) return false;
       return true;
     })

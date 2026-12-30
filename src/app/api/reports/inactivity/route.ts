@@ -3,7 +3,8 @@ import { loadAwayCover, withAwayEnd } from '@/lib/away';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase-server';
 import { verifyAuthOrPublic, isErrorResponse } from '@/lib/auth-helpers';
-import { getWarningInfo, findLastMetWeek, getISOWeekKey, RequirementPeriod } from '@/lib/warning-calculator';
+import { getWarningInfo, getISOWeekKey, RequirementPeriod } from '@/lib/warning-calculator';
+import { exemptIdsFor, lastMetWeekSunday, policyFromSettings } from '@/lib/activity-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,7 @@ export async function GET(req: NextRequest) {
   const period: RequirementPeriod = config?.settings?.requirement_period ?? 'daily';
   const weeklyReq: number = config?.settings?.weekly_donation_requirement ?? 35000;
   const depositsOnly: boolean = config?.settings?.deposits_only ?? false;
+  const policy = policyFromSettings(config?.settings);
 
   const { data: members, error: membersError } = await supabase
     .from('members')
@@ -52,12 +54,12 @@ export async function GET(req: NextRequest) {
   const todayStr = today.toISOString().split('T')[0];
 
   // Fetch logs — for weekly guilds we need deposits_gold, for daily we filter by met_requirement
-  let logs: Array<{ member_id: string; log_date: string; met_requirement: boolean; deposits_gold: number; gold_donated?: number }> = [];
+  let logs: Array<{ member_id: string; log_date: string; met_requirement: boolean; deposits_gold: number; gold_donated?: number; raids?: number }> = [];
 
   if (period === 'weekly') {
     const { data } = await supabase
       .from('daily_logs')
-      .select('member_id, log_date, met_requirement, deposits_gold, gold_donated')
+      .select('member_id, log_date, met_requirement, deposits_gold, gold_donated, raids')
       .eq('guild_id', guildId)
       .in('member_id', memberIds)
       .lte('log_date', todayStr)
@@ -82,15 +84,20 @@ export async function GET(req: NextRequest) {
 
   if (period === 'weekly') {
     const weeklyMap = new Map<string, Map<string, number>>();
+    const weeklyRaids = new Map<string, Map<string, number>>();
     for (const log of logs) {
       const goldValue = depositsOnly ? (log.deposits_gold ?? 0) : ((log.gold_donated ?? 0) + (log.deposits_gold ?? 0));
       const weekKey = getISOWeekKey(log.log_date);
       const memberWeeks = weeklyMap.get(log.member_id) ?? new Map<string, number>();
       memberWeeks.set(weekKey, (memberWeeks.get(weekKey) ?? 0) + goldValue);
       weeklyMap.set(log.member_id, memberWeeks);
+      const raidWeeks = weeklyRaids.get(log.member_id) ?? new Map<string, number>();
+      raidWeeks.set(weekKey, (raidWeeks.get(weekKey) ?? 0) + (log.raids ?? 0));
+      weeklyRaids.set(log.member_id, raidWeeks);
     }
+    void weeklyReq;
     Array.from(weeklyMap.entries()).forEach(([memberId, weeks]) => {
-      const lastMetSunday = findLastMetWeek(Object.fromEntries(Array.from(weeks.entries())), weeklyReq);
+      const lastMetSunday = lastMetWeekSunday(policy, weeks, weeklyRaids.get(memberId) ?? new Map());
       if (lastMetSunday) {
         lastActivityMap.set(memberId, lastMetSunday.toISOString().split('T')[0]);
       }
@@ -114,24 +121,8 @@ export async function GET(req: NextRequest) {
   const memberSet = new Set(memberIds);
   const { mainToAlts, altToMain } = await getSameGuildAltMaps(supabase, members);
 
-  // Exemption propagation: if any linked same-guild character is Leader/Deputy,
-  // every linked character in this guild is exempt from activity checks.
-  const exemptIds = new Set<string>();
-  for (const m of members) {
-    if (m.position === 'LEADER' || m.position === 'DEPUTY') exemptIds.add(m.id);
-  }
-  // Propagate via mainToAlts + altToMain (one BFS pass over the account graph)
-  const propagate = (id: string) => {
-    const queue = [id];
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      const alts = mainToAlts.get(cur) ?? [];
-      for (const a of alts) if (memberSet.has(a) && !exemptIds.has(a)) { exemptIds.add(a); queue.push(a); }
-      const main = altToMain.get(cur);
-      if (main && memberSet.has(main) && !exemptIds.has(main)) { exemptIds.add(main); queue.push(main); }
-    }
-  };
-  for (const id of Array.from(exemptIds)) propagate(id);
+  // Not judged: exempt rank + exclude list (activity policy) and their same-guild alts.
+  const exemptIds = exemptIdsFor(policy, members, mainToAlts, altToMain);
 
   // Connected components over same-guild alt links
   const adj = new Map<string, Set<string>>();

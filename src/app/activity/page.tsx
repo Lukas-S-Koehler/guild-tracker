@@ -14,6 +14,10 @@ import { useApiClient } from '@/lib/api-client';
 import { useAuth } from '@/contexts/AuthContext';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import { contributionCounted, contributionItem, contributionKind, questNote } from '@/lib/contributions';
+import Link from 'next/link';
+import { GameIcon } from '@/components/guide/ItemIcon';
+import { Avatar } from '@/components/CharacterAvatar';
+import { Input } from '@/components/ui/input';
 
 interface GuildStatus {
   id: string;
@@ -164,9 +168,9 @@ function ActivityPageContent() {
     <div className="max-w-5xl mx-auto space-y-6">
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Daily Log</h1>
+          <h1 className="text-2xl font-bold">Daily Log <span className="text-sm font-normal text-muted-foreground">staff</span></h1>
           <p className="text-muted-foreground">
-            Automated daily activity — fetched via IdleMMO API
+            Check and correct one game day. Everyone sees the result on <Link href="/overview" className="text-crystal hover:underline">Activity</Link>.
           </p>
         </div>
         {isOfficer && (
@@ -299,7 +303,7 @@ function ActivityPageContent() {
                         {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                       </button>
                       <div className="flex-1 min-w-0 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4 items-center">
-                        <span className="font-medium">{ign}</span>
+                        <span className="font-medium flex items-center gap-2"><Avatar src={log.members?.avatar_url} size={6} />{ign}</span>
                         <span className="text-center text-sm text-muted-foreground">
                           {log.raids} {log.raids === 1 ? 'raid' : 'raids'}
                         </span>
@@ -349,8 +353,8 @@ function ActivityPageContent() {
                             <p className="text-xs font-medium text-muted-foreground mb-1">Challenge Items</p>
                             <div className="space-y-1">
                               {regularDonations.map((d, i) => (
-                                <div key={i} className="flex justify-between text-xs">
-                                  <span>{d.item_name}</span>
+                                <div key={i} className="flex items-center justify-between text-xs">
+                                  <span className="flex items-center gap-2"><GameIcon image={{ item: d.item_name }} size="xs" />{d.item_name}</span>
                                   <span className="text-muted-foreground">
                                     {d.quantity.toLocaleString()} × {formatGold(d.unit_price)} = {formatGold(d.gold_value)}
                                   </span>
@@ -367,8 +371,8 @@ function ActivityPageContent() {
                             </p>
                             <div className="space-y-1 opacity-75">
                               {questDonations.map((d, i) => (
-                                <div key={i} className="flex justify-between text-xs">
-                                  <span>{contributionItem(d.item_name)}</span>
+                                <div key={i} className="flex items-center justify-between text-xs">
+                                  <span className="flex items-center gap-2"><GameIcon image={{ item: contributionItem(d.item_name) }} size="xs" />{contributionItem(d.item_name)}</span>
                                   <span className="text-muted-foreground">
                                     {d.quantity.toLocaleString()} × {formatGold(d.unit_price)} = {formatGold(d.gold_value)}
                                   </span>
@@ -383,8 +387,8 @@ function ActivityPageContent() {
                             <p className="text-xs font-medium text-muted-foreground mb-1">Guild Hall Deposits</p>
                             <div className="space-y-1">
                               {deposits.map((d, i) => (
-                                <div key={i} className="flex justify-between text-xs">
-                                  <span>{contributionItem(d.item_name)}</span>
+                                <div key={i} className="flex items-center justify-between text-xs">
+                                  <span className="flex items-center gap-2"><GameIcon image={{ item: contributionItem(d.item_name) }} size="xs" />{contributionItem(d.item_name)}</span>
                                   <span className="text-muted-foreground">
                                     {d.quantity.toLocaleString()} × {formatGold(d.unit_price)} = {formatGold(d.gold_value)}
                                   </span>
@@ -399,6 +403,13 @@ function ActivityPageContent() {
                             Member since: {new Date(log.members.first_seen).toLocaleDateString()}
                           </p>
                         )}
+                        {isOfficer && (
+                          <EditLog
+                            log={log}
+                            guildId={selectedGuildId!}
+                            onSaved={() => fetchActivity(selectedGuildId!, selectedDate)}
+                          />
+                        )}
                       </div>
                     )}
                   </div>
@@ -412,9 +423,57 @@ function ActivityPageContent() {
   );
 }
 
+/** Officer correction of one day: raids, gold, deposits and the met verdict (warnings read met). */
+function EditLog({ log, guildId, onSaved }: { log: ActivityLogEntry; guildId: string; onSaved: () => void }) {
+  const api = useApiClient();
+  const [open, setOpen] = useState(false);
+  const [raids, setRaids] = useState(String(log.raids));
+  const [gold, setGold] = useState(String(Math.round(log.gold_donated)));
+  const [deposits, setDeposits] = useState(String(Math.round(log.deposits_gold || 0)));
+  const [met, setMet] = useState(log.met_requirement);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  if (!open) {
+    return <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Edit day</Button>;
+  }
+  const save = async () => {
+    setSaving(true);
+    setErr(null);
+    try {
+      const res = await api.patch('/api/activity/edit', {
+        log_id: log.id, raids: Number(raids), gold_donated: Number(gold), deposits_gold: Number(deposits), met_requirement: met,
+      }, { guildId });
+      if (!res.ok) throw new Error((await res.json()).error || 'Save failed');
+      setOpen(false);
+      onSaved();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Save failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="rounded-md border p-3 space-y-2">
+      <div className="flex flex-wrap gap-3 items-end">
+        <label className="text-xs text-muted-foreground">Raids<Input type="number" min={0} value={raids} onChange={(e) => setRaids(e.target.value)} className="mt-1 h-8 w-20" /></label>
+        <label className="text-xs text-muted-foreground">Challenge gold<Input type="number" min={0} value={gold} onChange={(e) => setGold(e.target.value)} className="mt-1 h-8 w-28" /></label>
+        <label className="text-xs text-muted-foreground">Deposit gold<Input type="number" min={0} value={deposits} onChange={(e) => setDeposits(e.target.value)} className="mt-1 h-8 w-28" /></label>
+        <label className="flex items-center gap-1.5 text-sm pb-1.5"><input type="checkbox" checked={met} onChange={(e) => setMet(e.target.checked)} />Requirement met</label>
+      </div>
+      <p className="text-xs text-muted-foreground">Warnings use “Requirement met”. A later fetch of the same day recalculates it from the guild log.</p>
+      {err && <p className="text-xs text-destructive">{err}</p>}
+      <div className="flex gap-2">
+        <Button size="sm" onClick={save} disabled={saving}>{saving && <Loader2 className="h-3 w-3 mr-1 animate-spin" />}Save</Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
 export default function ActivityPage() {
   return (
-    <ProtectedRoute requiredRole="MEMBER">
+    <ProtectedRoute requiredRole="OFFICER">
       <ActivityPageContent />
     </ProtectedRoute>
   );

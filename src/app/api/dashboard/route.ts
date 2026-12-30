@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase-server';
 import { getLastCompletedDay } from '@/lib/utils';
-import { getWarningInfo, getISOWeekKey, findLastMetWeek } from '@/lib/warning-calculator';
+import { getWarningInfo, getISOWeekKey } from '@/lib/warning-calculator';
+import { isExemptCharacter, lastMetWeekSunday, policyFromSettings } from '@/lib/activity-policy';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
 
     admin
       .from('daily_logs')
-      .select('member_id, guild_id, log_date, met_requirement, deposits_gold')
+      .select('member_id, guild_id, log_date, met_requirement, deposits_gold, raids')
       .gte('log_date', cutoff)
       .order('log_date', { ascending: false }),
 
@@ -71,6 +72,8 @@ export async function GET(req: NextRequest) {
 
   // Group recent logs by guild for weekly calculation
   const weeklyDepositsByMember = new Map<string, Map<string, number>>(); // member_id → weekKey → total
+  const weeklyRaidsByMember = new Map<string, Map<string, number>>(); // member_id → weekKey → raids
+  const policyOf = (guildId: string | null | undefined) => policyFromSettings(guildConfigs.find((c) => c.guild_id === guildId)?.settings);
 
   for (const log of recentLogs) {
     const cfg = configMap[log.guild_id] ?? { period: 'daily', weeklyReq: 35000, depositsOnly: false };
@@ -80,6 +83,9 @@ export async function GET(req: NextRequest) {
       if (!weeklyDepositsByMember.has(log.member_id)) weeklyDepositsByMember.set(log.member_id, new Map());
       const memberWeeks = weeklyDepositsByMember.get(log.member_id)!;
       memberWeeks.set(weekKey, (memberWeeks.get(weekKey) ?? 0) + goldVal);
+      if (!weeklyRaidsByMember.has(log.member_id)) weeklyRaidsByMember.set(log.member_id, new Map());
+      const raidWeeks = weeklyRaidsByMember.get(log.member_id)!;
+      raidWeeks.set(weekKey, (raidWeeks.get(weekKey) ?? 0) + ((log as { raids?: number }).raids ?? 0));
     } else {
       if (log.met_requirement && !lastMetMap.has(log.member_id)) {
         lastMetMap.set(log.member_id, log.log_date);
@@ -89,8 +95,8 @@ export async function GET(req: NextRequest) {
 
   // Resolve weekly members
   weeklyDepositsByMember.forEach((weeks, memberId) => {
-    const cfg = configMap[recentLogs.find(l => l.member_id === memberId)?.guild_id ?? ''] ?? { weeklyReq: 35000 };
-    const lastSunday = findLastMetWeek(Object.fromEntries(Array.from(weeks.entries())), cfg.weeklyReq);
+    const policy = policyOf(recentLogs.find(l => l.member_id === memberId)?.guild_id);
+    const lastSunday = lastMetWeekSunday(policy, weeks, weeklyRaidsByMember.get(memberId) ?? new Map());
     if (lastSunday) lastMetMap.set(memberId, lastSunday.toISOString().split('T')[0]);
   });
 
@@ -102,7 +108,7 @@ export async function GET(req: NextRequest) {
 
   for (const member of allMembers) {
     if (!member.current_guild_id) continue;
-    if (member.position === 'LEADER' || member.position === 'DEPUTY') continue;
+    if (isExemptCharacter(policyOf(member.current_guild_id), member)) continue;
 
     const guildId = member.current_guild_id;
     const cfg = configMap[guildId] ?? { period: 'daily' as const, weeklyReq: 35000, depositsOnly: false };

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { nextParam, withNext } from '@/lib/next-param';
 import Link from 'next/link';
+import DiscordLoginButton from '@/components/DiscordLoginButton';
 import { useAuth } from '@/contexts/AuthContext';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -83,6 +84,14 @@ export default function SignupPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          <div className="space-y-2 mb-5">
+            <DiscordLoginButton />
+            <p className="text-center text-xs text-muted-foreground">Fastest: your Discord links right away and your character is claimed if staff already matched it.</p>
+          </div>
+          <div className="relative mb-5 text-center text-xs text-muted-foreground">
+            <span className="relative z-10 bg-card px-2">or with email</span>
+            <div className="absolute inset-x-0 top-1/2 border-t" />
+          </div>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="displayName">Display Name</Label>

@@ -1,6 +1,9 @@
 export type WarningLevel = 'safe' | 'warn1' | 'warn2' | 'kick';
 export type RequirementPeriod = 'daily' | 'weekly';
 
+/** Days without meeting the requirement (after the weekly grace week) for each warning step. */
+export const WARN_DAYS = { warn1: 2, warn2: 3, kick: 4 } as const;
+
 export interface WarningInfo {
   category: string;
   warning_level: WarningLevel;
@@ -25,10 +28,10 @@ export function getWarningInfo(
   const effective = getEffectiveDaysInactive(daysInactive, period);
 
   if (effective === 0) return { category: 'active', warning_level: 'safe' };
-  if (effective === 1) return { category: '1d', warning_level: 'safe' };
-  if (effective === 2) return { category: '2d', warning_level: 'warn1' };
-  if (effective === 3) return { category: '3d', warning_level: 'warn2' };
-  return { category: '4d+', warning_level: 'kick' };
+  if (effective < WARN_DAYS.warn1) return { category: `${effective}d`, warning_level: 'safe' };
+  if (effective < WARN_DAYS.warn2) return { category: `${effective}d`, warning_level: 'warn1' };
+  if (effective < WARN_DAYS.kick) return { category: `${effective}d`, warning_level: 'warn2' };
+  return { category: `${WARN_DAYS.kick}d+`, warning_level: 'kick' };
 }
 
 /**

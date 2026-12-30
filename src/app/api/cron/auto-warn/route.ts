@@ -5,7 +5,8 @@ import { sendDirectMessage } from '@/lib/discord-api';
 import { messageLink, publishLive, textPayloads } from '@/lib/discord-live';
 import { buildDailyBoard, DAILY_BOARD_KEY, inactivityKey, type BoardGuild, type DmStatus } from '@/lib/live-messages';
 import { loadAwayCover, withAwayEnd, awayUnix } from '@/lib/away';
-import { getWarningInfo, getEffectiveDaysInactive, findLastMetWeek, getISOWeekKey, getWeekSunday, getWeekKeyRange, RequirementPeriod } from '@/lib/warning-calculator';
+import { policyFromSettings, bankCovers, exemptIdsFor, lastMetWeekSunday, requirementText } from '@/lib/activity-policy';
+import { getWarningInfo, getEffectiveDaysInactive, getISOWeekKey, getWeekSunday, getWeekKeyRange, RequirementPeriod } from '@/lib/warning-calculator';
 import { getSameGuildAltMaps } from '@/lib/alt-graph';
 
 export const dynamic = 'force-dynamic';
@@ -100,6 +101,9 @@ export async function POST(req: NextRequest) {
     const overflowEnabled: boolean = settings?.overflow_enabled ?? true;
     const overflowLimit: number = settings?.overflow_limit ?? 10000;
     const donationReq: number = settings?.donation_requirement ?? donation_requirement ?? 5000;
+    const policy = policyFromSettings(settings, donation_requirement);
+    // The bank can only stand in for missing days when gold alone satisfies the policy.
+    const bankWalks = overflowEnabled && bankCovers(policy);
     const pingsDisabledForGuild: boolean = guildPingsDisabled || (settings?.disable_pings === true);
 
     let warned = 0;
@@ -126,7 +130,7 @@ export async function POST(req: NextRequest) {
       const todayStr = today.toISOString().split('T')[0];
       const { data: logs } = await supabase
         .from('daily_logs')
-        .select('member_id, log_date, met_requirement, deposits_gold, gold_donated, bank_balance_after')
+        .select('member_id, log_date, met_requirement, deposits_gold, gold_donated, raids, bank_balance_after')
         .in('member_id', memberIds)
         .gte('log_date', since.toISOString().split('T')[0])
         .lte('log_date', todayStr)
@@ -158,28 +162,15 @@ export async function POST(req: NextRequest) {
       // in another guild, or via a chain, still count as one entity).
       const { mainToAlts, altToMain } = await getSameGuildAltMaps(supabase, members as any);
 
-      // Exemption propagation: leader/deputy chars and their same-guild linked alts
-      const exemptIds = new Set<string>();
-      for (const m of members) {
-        if (m.position === 'LEADER' || m.position === 'DEPUTY') exemptIds.add(m.id);
-      }
-      const propagateExempt = (id: string) => {
-        const queue = [id];
-        while (queue.length > 0) {
-          const cur = queue.shift()!;
-          for (const a of mainToAlts.get(cur) ?? []) {
-            if (memberSet.has(a) && !exemptIds.has(a)) { exemptIds.add(a); queue.push(a); }
-          }
-          const main = altToMain.get(cur);
-          if (main && memberSet.has(main) && !exemptIds.has(main)) { exemptIds.add(main); queue.push(main); }
-        }
-      };
-      for (const id of Array.from(exemptIds)) propagateExempt(id);
+      // Not judged: exempt rank + exclude list (activity policy) and their same-guild alts.
+      const exemptIds = exemptIdsFor(policy, members, mainToAlts, altToMain);
+      void memberSet;
 
       // Build last-activity map per member
       const lastActivityMap = new Map<string, string>();
       // Hoisted so bank walk code can reuse it after lastActivityMap is built
       const weeklyMap = new Map<string, Map<string, number>>(); // member_id → week → total
+      const weeklyRaids = new Map<string, Map<string, number>>(); // member_id → week → raids
 
       if (period === 'weekly') {
         // Group deposits_gold by member + ISO week
@@ -189,10 +180,13 @@ export async function POST(req: NextRequest) {
           const goldVal = depositsOnly ? (log.deposits_gold ?? 0) : ((log.gold_donated ?? 0) + (log.deposits_gold ?? 0));
           memberWeeks.set(weekKey, (memberWeeks.get(weekKey) ?? 0) + goldVal);
           weeklyMap.set(log.member_id, memberWeeks);
+          const raidWeeks = weeklyRaids.get(log.member_id) ?? new Map<string, number>();
+          raidWeeks.set(weekKey, (raidWeeks.get(weekKey) ?? 0) + ((log as { raids?: number }).raids ?? 0));
+          weeklyRaids.set(log.member_id, raidWeeks);
         }
 
         Array.from(weeklyMap.entries()).forEach(([memberId, weeks]) => {
-          const lastMetSunday = findLastMetWeek(Object.fromEntries(Array.from(weeks.entries())), weeklyReq);
+          const lastMetSunday = lastMetWeekSunday(policy, weeks, weeklyRaids.get(memberId) ?? new Map());
           if (lastMetSunday) {
             lastActivityMap.set(memberId, lastMetSunday.toISOString().split('T')[0]);
           }
@@ -220,7 +214,7 @@ export async function POST(req: NextRequest) {
       }
 
       // Individual bank walk: inactive periods covered by personal bank count as met.
-      if (overflowEnabled) {
+      if (bankWalks) {
         if (period === 'daily') {
           for (const member of members) {
             const memberId = member.id;
@@ -302,7 +296,7 @@ export async function POST(req: NextRequest) {
       const preSharedBankMap = new Map(lastActivityMap);
 
       // Shared bank walk: linked alts pool their bank. Most-inactive alt covered first.
-      if (overflowEnabled) {
+      if (bankWalks) {
         const processedGroups = new Set<string>();
         for (const member of members) {
           if (processedGroups.has(member.id)) continue;
@@ -533,8 +527,8 @@ export async function POST(req: NextRequest) {
           noDiscord++;
         } else if (member.discord_id && botToken) {
           const dmMsg = period === 'weekly'
-            ? `${levelLabel}\nYour character **${member.ign}** in **${guildName}** has been flagged for inactivity (${effectiveDays} effective days inactive, weekly req: **${weeklyReq.toLocaleString()}g**).\nPlease ensure you meet the weekly donation requirement to remain in the guild.${bankLine}\n📅 Weekly requirement resets each Monday at <t:${nextWeeklyResetTs}:t>. Bank balance covers missed weeks automatically.`
-            : `${levelLabel}\nYour character **${member.ign}** in **${guildName}** has been flagged for inactivity (${effectiveDays} days inactive).\nPlease ensure you meet the activity requirements to remain in the guild.${bankLine}\n📅 Checked game day: <t:${checkedDayBoundaryTs}:t> → <t:${nextDayBoundaryTs}:t> (your local time). Donations made after <t:${nextDayBoundaryTs}:t> count toward tomorrow's check, not today's.`;
+            ? `${levelLabel}\nYour character **${member.ign}** in **${guildName}** has been flagged for inactivity (${effectiveDays} effective days inactive, requirement: **${requirementText(policy)}**).\nPlease ensure you meet the weekly requirement to remain in the guild.${bankLine}\n📅 Weekly requirement resets each Monday at <t:${nextWeeklyResetTs}:t>. Bank balance covers missed weeks automatically.`
+            : `${levelLabel}\nYour character **${member.ign}** in **${guildName}** has been flagged for inactivity (${effectiveDays} days inactive, requirement: **${requirementText(policy)}**).\nPlease ensure you meet the activity requirements to remain in the guild.${bankLine}\n📅 Checked game day: <t:${checkedDayBoundaryTs}:t> → <t:${nextDayBoundaryTs}:t> (your local time). Donations made after <t:${nextDayBoundaryTs}:t> count toward tomorrow's check, not today's.`;
           const result = await sendDirectMessage(member.discord_id, dmMsg);
           dmSent = result.ok;
           dmError = result.error ?? null;

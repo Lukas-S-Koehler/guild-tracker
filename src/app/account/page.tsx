@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Clock, Loader2, MessageSquare, UserCircle, X, Zap } from 'lucide-react';
 import { useAuth, type AccountCharacter } from '@/contexts/AuthContext';
+import DiscordLoginButton from '@/components/DiscordLoginButton';
 
 interface Claim {
   id: string;
@@ -37,6 +38,7 @@ const STATUS_STYLE: Record<Claim['status'], string> = {
 
 export default function AccountPage() {
   const { user, loading, refreshAccount } = useAuth();
+  const hasDiscordLogin = !!user?.identities?.some((i) => i.provider === 'discord');
   const [characters, setCharacters] = useState<AccountCharacter[]>([]);
   const [claims, setClaims] = useState<Claim[]>([]);
   const [q, setQ] = useState('');
@@ -177,11 +179,20 @@ export default function AccountPage() {
               <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/40">linked{discord.discord_username ? ` · ${discord.discord_username}` : ''}</Badge>
               <span className="text-xs text-muted-foreground">Your guild roles follow your characters; /me and /away work in Discord.</span>
               <button onClick={unlinkDiscord} className="ml-auto text-xs text-muted-foreground underline hover:text-red-500">Unlink</button>
+              {!hasDiscordLogin && (
+                <div className="basis-full flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-xs text-muted-foreground">Sign in with Discord instead of a password:</span>
+                  <div className="w-56"><DiscordLoginButton mode="connect" label="Add Discord login" /></div>
+                </div>
+              )}
             </>
           ) : (
-            <span className="text-muted-foreground">
-              Not linked. Run <code className="text-xs">/claim</code> in the Dream Guilds Discord and press “Link my account”: it links instantly, no approval.
-            </span>
+            <div className="basis-full space-y-2">
+              <div className="w-64"><DiscordLoginButton mode="connect" /></div>
+              <p className="text-xs text-muted-foreground">
+                Links instantly and lets you sign in with Discord. Or run <code className="text-xs">/claim</code> in the Dream Guilds Discord and press “Link my account”.
+              </p>
+            </div>
           )}
         </div>
       )}

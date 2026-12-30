@@ -2,6 +2,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { IdleMMOApi, ActivityEvent } from './idlemmo-api';
 import { loadCatalogRefs, priceOne } from './price-sync';
 import { loadManualPrices } from './manual-prices';
+import { combineMet, policyFromSettings } from './activity-policy';
 import { QUEST_PREFIX, QUEST_UNCOUNTED_PREFIX, countQuestContributions, isQuestContributionEvent, isStockpileQuestEvent } from './contributions';
 
 // Game day ends at 11:50 UTC; events before this belong to the previous calendar day.
@@ -156,6 +157,7 @@ export async function processActivityEvents(
     .eq('guild_id', guildId)
     .single();
 
+  const policy = policyFromSettings(config?.settings);
   const donationReq = config?.settings?.donation_requirement ?? 5000;
   const overflowEnabled: boolean = config?.settings?.overflow_enabled ?? true;
   const overflowLimit: number = config?.settings?.overflow_limit ?? 10000;
@@ -332,20 +334,26 @@ export async function processActivityEvents(
 
       let newBankEarned = 0;
       let newBankUsed = 0;
-      let metRequirement: boolean;
+      let goldMet: boolean;
+      // Raids that already satisfy an "either" policy mean the bank isn't touched that day.
+      const raidsAlone = policy.mode === 'either' && policy.raidRequirement > 0 && activity.raids >= policy.raidRequirement;
 
       if (overflowEnabled) {
         if (gross >= donationReq) {
           newBankEarned = Math.min(gross - donationReq, overflowLimit - startingBalance);
-          metRequirement = true;
+          goldMet = true;
+        } else if (policy.mode === 'raids' || raidsAlone) {
+          goldMet = false;
         } else {
           const deficit = donationReq - gross;
           newBankUsed = Math.min(deficit, startingBalance);
-          metRequirement = gross + newBankUsed >= donationReq;
+          goldMet = gross + newBankUsed >= donationReq;
         }
       } else {
-        metRequirement = gross >= donationReq;
+        goldMet = gross >= donationReq;
       }
+      // Activity policy: gold and/or raid minimum (src/lib/activity-policy.ts).
+      const metRequirement = combineMet(policy, goldMet, activity.raids);
 
       const bankBalanceAfter = Math.min(
         Math.max(startingBalance + newBankEarned - newBankUsed, 0),

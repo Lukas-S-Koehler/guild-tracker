@@ -23,6 +23,7 @@ import { getAccountCharacters, type AccountCharacter } from '@/lib/account-servi
 import { DAY_BOUNDARY_OFFSET_MINUTES } from '@/lib/activity-processor';
 import { IdleMMOApi } from '@/lib/idlemmo-api';
 import { getDesignatedMainId } from '@/lib/alt-graph';
+import { isExemptCharacter, lastMetWeekSunday, noRequirement, policyFromSettings, weekMet } from '@/lib/activity-policy';
 import { ASSAULT_ENTRY_GUILD_ID, ASSAULT_TOP_MIN_CL, ASSAULT_TOP_GUILD_ID, bestRaidFor, guildRaids, type Raid } from '@/lib/raids';
 import {
   findLastMetWeek,
@@ -481,20 +482,23 @@ export async function buildSummaryFor(
     const chars = characters.filter((c) => inGuild(c) === gid);
     const ids = new Set(chars.map((c) => c.member_id));
     const gLogs = logs.filter((l) => ids.has(l.member_id) && l.guild_id === gid);
-    const exempt = chars.some((c) => c.position === 'LEADER' || c.position === 'DEPUTY');
+    const policy = policyFromSettings(cfg.settings);
+    // Exempt rank or exclude list on any of this account's characters in the guild (activity policy).
+    const exempt = chars.some((c) => isExemptCharacter(policy, { id: c.member_id, position: c.position }));
 
     // Last met date pooled over the group (report rules)
     let lastMet: string | null = null;
     if (cfg.period === 'weekly') {
-      const upTo: Record<string, Record<string, number>> = {};
+      const upTo: Record<string, { gold: Map<string, number>; raids: Map<string, number> }> = {};
       for (const l of gLogs) {
         if (l.log_date > reportDay) continue;
-        const w = (upTo[l.member_id] ??= {});
+        const w = (upTo[l.member_id] ??= { gold: new Map(), raids: new Map() });
         const k = getISOWeekKey(l.log_date);
-        w[k] = (w[k] ?? 0) + gross(l, cfg.depositsOnly);
+        w.gold.set(k, (w.gold.get(k) ?? 0) + gross(l, cfg.depositsOnly));
+        w.raids.set(k, (w.raids.get(k) ?? 0) + (l.raids ?? 0));
       }
       for (const w of Object.values(upTo)) {
-        const sun = findLastMetWeek(w, cfg.weeklyReq)?.toISOString().slice(0, 10) ?? null;
+        const sun = lastMetWeekSunday(policy, w.gold, w.raids)?.toISOString().slice(0, 10) ?? null;
         if (sun && (!lastMet || sun > lastMet)) lastMet = sun;
       }
     } else {
@@ -511,15 +515,17 @@ export async function buildSummaryFor(
     const firstSeen = firstSeens.sort()[0];
     const sinceJoin = firstSeen ? Math.max(0, daysBetween(firstSeen, reportDay)) : 999;
     const days = lastMet ? Math.min(Math.max(0, daysBetween(lastMet, reportDay)), sinceJoin) : Math.min(sinceJoin, 999);
-    const noReq = cfg.period === 'daily' ? cfg.dailyReq <= 0 : cfg.weeklyReq <= 0;
+    const noReq = noRequirement(policy);
 
     const wk = getISOWeekKey(checkedDay);
     const members = chars.map((c) => {
       const own = gLogs.filter((l) => l.member_id === c.member_id);
       const bank = (bankRows ?? []).find((b) => b.member_id === c.member_id && b.guild_id === gid);
       if (cfg.period === 'weekly') {
-        const total = own.filter((l) => l.log_date <= checkedDay && getISOWeekKey(l.log_date) === wk).reduce((s, l) => s + gross(l, cfg.depositsOnly), 0);
-        return { member_id: c.member_id, ign: c.ign, contributed: total, met: total >= cfg.weeklyReq, bank_balance: null };
+        const week = own.filter((l) => l.log_date <= checkedDay && getISOWeekKey(l.log_date) === wk);
+        const total = week.reduce((s, l) => s + gross(l, cfg.depositsOnly), 0);
+        const raids = week.reduce((s, l) => s + (l.raids ?? 0), 0);
+        return { member_id: c.member_id, ign: c.ign, contributed: total, met: weekMet(policy, total, raids), bank_balance: null };
       }
       const day = own.find((l) => l.log_date === checkedDay);
       return {
