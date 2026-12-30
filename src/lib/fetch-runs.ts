@@ -141,7 +141,15 @@ export async function runFetchWatchdog(supabase: SupabaseClient, now = new Date(
   const runs = recent ?? [];
 
   const { data: cfgs } = await supabase.from('guild_config').select('guild_id, guild_name, api_key').not('api_key', 'is', null).neq('api_key', 'placeholder');
+  // Inactive guilds have no activity requirement, so a broken fetch there is not worth a
+  // leadership ping; their members' streaks still pause on the gap days (never break).
+  const ids = (cfgs ?? []).map((c) => c.guild_id);
+  const { data: guildRows } = ids.length
+    ? await supabase.from('guilds').select('id, is_active').in('id', ids)
+    : { data: [] as { id: string; is_active: boolean | null }[] };
+  const inactive = new Set((guildRows ?? []).filter((g) => g.is_active === false).map((g) => g.id));
   for (const c of cfgs ?? []) {
+    if (inactive.has(c.guild_id)) continue;
     const mine = runs.filter((r) => r.guild_id === c.guild_id);
     if (!mine.length) continue; // no recent history to judge by
     const latest = mine[0]!;
