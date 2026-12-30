@@ -16,9 +16,32 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   deleteChannelMessage,
   editChannelMessageRich,
+  getChannel,
+  patchThread,
   pinChannelMessage,
   postToChannelRich,
 } from '@/lib/discord-api';
+
+/** Discord 50083: thread is archived. Threads auto-archive after at most 7 days idle. */
+const ARCHIVED_RE = /50083|archived/i;
+const MAX_ARCHIVE_MINUTES = 10080; // 7 days, Discord's maximum
+
+/**
+ * Reopen an archived thread and reset its idle timer to the 7-day maximum. Locked threads stay
+ * locked (members still can't post) but the bot needs Manage Threads to reopen them.
+ */
+async function reopenThread(channelId: string): Promise<{ ok: boolean; error?: string }> {
+  const r = await patchThread(channelId, { archived: false, auto_archive_duration: MAX_ARCHIVE_MINUTES });
+  if (r.ok) return r;
+  return { ok: false, error: `Thread is archived and the bot could not reopen it (give the bot Manage Threads in that channel): ${r.error}` };
+}
+
+/** Reopen the channel if it is an archived thread. Plain channels and open threads: no-op. */
+async function keepThreadOpen(channelId: string): Promise<{ ok: boolean; error?: string }> {
+  const ch = await getChannel(channelId);
+  if (!ch?.thread_metadata?.archived) return { ok: true };
+  return reopenThread(channelId);
+}
 
 export interface LivePayload {
   content?: string;
@@ -219,6 +242,9 @@ export async function publishLive(
 
   const hash = hashPayloads(payloads);
   if (!opts.force && row.content_hash === hash && row.message_ids.length === payloads.length) {
+    // Nothing to edit, but keep the thread visible: wake it if Discord archived it since last run.
+    const open = await keepThreadOpen(row.channel_id);
+    if (!open.ok) await saveRow(supabase, key, { last_error: open.error ?? null });
     return { ok: true, status: 'unchanged', message_ids: row.message_ids, channel_id: row.channel_id };
   }
 
@@ -227,11 +253,24 @@ export async function publishLive(
   const persist = (extra: Partial<LiveRow> = {}) =>
     saveRow(supabase, key, { channel_id: channel, message_ids: used.slice(), payloads, ...extra });
 
+  // Live posts in a thread go quiet between edits, so Discord auto-archives the thread (max 7 days)
+  // and every write fails with 50083. Unarchive once and retry instead of erroring until someone
+  // manually reopens it. Unarchiving a locked thread needs Manage Threads.
+  let woke = false;
+  const wake = async <T extends { ok: boolean; error?: string }>(fn: () => Promise<T>): Promise<T> => {
+    const r = await fn();
+    if (r.ok || woke || !ARCHIVED_RE.test(r.error ?? '')) return r;
+    woke = true;
+    const reopened = await reopenThread(channel);
+    if (!reopened.ok) return { ...r, error: reopened.error };
+    return fn();
+  };
+
   let old = row.message_ids;
   try {
     if (opts.mode === 'repost') {
       for (const id of old) {
-        await deleteChannelMessage(channel, id);
+        await wake(() => deleteChannelMessage(channel, id));
         await pace();
       }
       old = [];
@@ -243,13 +282,13 @@ export async function publishLive(
     for (let i = 0; i < payloads.length; i++) {
       let id: string | null = null;
       if (i < old.length) {
-        const r = await editChannelMessageRich(channel, old[i], payloads[i] as Record<string, unknown>);
+        const r = await wake(() => editChannelMessageRich(channel, old[i], payloads[i] as Record<string, unknown>));
         if (r.ok) id = old[i];
         else if (!/ 404\b/.test(r.error ?? '')) throw new Error(r.error);
         // 404 = someone deleted it: fall through and post a replacement.
       }
       if (!id) {
-        const r = await postToChannelRich(channel, payloads[i] as Record<string, unknown>);
+        const r = await wake(() => postToChannelRich(channel, payloads[i] as Record<string, unknown>));
         if (!r.ok || !r.messageId) throw new Error(r.error ?? 'Post failed');
         id = r.messageId;
         if (opts.pin && i === 0) await pinChannelMessage(channel, id); // best effort
@@ -261,7 +300,7 @@ export async function publishLive(
 
     // Shorter than before → drop the leftovers.
     for (const id of old.slice(payloads.length)) {
-      await deleteChannelMessage(channel, id);
+      await wake(() => deleteChannelMessage(channel, id));
       await pace();
     }
 
