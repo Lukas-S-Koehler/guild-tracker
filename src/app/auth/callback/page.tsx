@@ -12,6 +12,8 @@ import { nextParam } from '@/lib/next-param';
 
 interface LinkResult {
   linked?: boolean;
+  /** This Discord belongs to an existing email account; the accidental new account was removed. */
+  existing_account?: boolean;
   discord_username?: string;
   claim?: { ign: string; status: 'approved' | 'pending'; auto: boolean } | null;
   conflict?: string;
@@ -46,6 +48,11 @@ function CallbackContent() {
         const res = await fetch('/api/account/discord-oauth', { method: 'POST' });
         const body: LinkResult = await res.json();
         setResult(body);
+        if (body.existing_account) {
+          await supabase.auth.signOut();
+          setState('done');
+          return;
+        }
         await refreshAccount();
         // Nothing to tell (no new claim, no conflict): go straight on.
         if (body.linked && !body.claim?.auto && !body.conflict) { router.replace(next); return; }
@@ -67,11 +74,18 @@ function CallbackContent() {
             {state === 'working' && <Loader2 className="h-5 w-5 animate-spin" />}
             {state === 'done' && <CheckCircle2 className="h-5 w-5 text-emerald-500" />}
             {state === 'error' && <XCircle className="h-5 w-5 text-destructive" />}
-            {state === 'working' ? 'Signing you in…' : state === 'done' ? 'Discord connected' : 'Something went wrong'}
+            {state === 'working' ? 'Signing you in…' : result?.existing_account ? 'You already have an account' : state === 'done' ? 'Discord connected' : 'Something went wrong'}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
-          {state === 'done' && result && (
+          {state === 'done' && result?.existing_account && (
+            <>
+              <p>This Discord is already linked to your site account, which signs in with email.</p>
+              <p className="text-muted-foreground">Sign in with your email once, then press <b>Add Discord login</b> on your account page. After that, &ldquo;Continue with Discord&rdquo; works.</p>
+              <Button asChild><Link href="/login?next=/account">Sign in with email</Link></Button>
+            </>
+          )}
+          {state === 'done' && result && !result.existing_account && (
             <>
               {result.discord_username && <p>Linked to <b>{result.discord_username}</b>.</p>}
               {result.claim?.auto && <p className="text-emerald-500">Staff had already matched your Discord to <b>{result.claim.ign}</b>, so it&apos;s claimed and approved.</p>}
@@ -80,7 +94,7 @@ function CallbackContent() {
             </>
           )}
           {state === 'error' && <p className="text-destructive">{error}</p>}
-          {state !== 'working' && (
+          {state !== 'working' && !result?.existing_account && (
             <div className="flex gap-2">
               <Button onClick={() => router.replace(next)}>Continue</Button>
               <Button variant="outline" asChild><Link href="/settings">Account</Link></Button>
