@@ -37,6 +37,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 </span>
                 <span className="text-xs flex items-center gap-3">
                   <Link href="/giveaways" className="hover:text-foreground">Giveaways</Link>
+                  <a
+                    href="https://ko-fi.com/lukas05"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-foreground"
+                  >
+                    Support the project ♥
+                  </a>
                   <span>Fan-made, not affiliated with IdleMMO</span>
                 </span>
               </div>
