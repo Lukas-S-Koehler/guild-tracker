@@ -85,10 +85,112 @@ function Check2({ checked, onChange, label, hint }: { checked: boolean; onChange
   );
 }
 
+/** What the active flag switches. Shown on the status block and in the confirmation. */
+const ACTIVE_EFFECTS = [
+  'Discord roles: Member / Staff roles of this guild are synced daily by DreamBot (added and removed from in-game positions)',
+  'Shown in the guild directory and #guild-info',
+  'Inactivity warnings, daily kick board and the guild inactivity report',
+];
+
+/**
+ * The guild's active flag, kept out of the settings form on purpose: flipping it changes Discord roles
+ * and warnings for the whole guild, so it needs its own confirmed action (type the guild tag).
+ */
+function GuildActiveStatus({ guild, onChanged }: { guild: Guild; onChanged: () => void }) {
+  const api = useApiClient();
+  const active = guild.is_active ?? true;
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const tag = (guild.nickname || guild.name).trim();
+  const matches = typed.trim().toLowerCase() === tag.toLowerCase();
+
+  const close = () => { setOpen(false); setTyped(''); setErr(null); };
+  const confirm = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await api.patch('/api/admin/guild-meta', { guild_id: guild.id, is_active: !active }, { guildId: guild.id });
+      if (!res.ok) throw new Error((await res.json()).error || 'Failed to update');
+      close();
+      onChanged();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to update');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={`rounded-lg border-2 p-4 ${active ? 'border-green-500/40 bg-green-500/5' : 'border-orange-500/50 bg-orange-500/10'}`}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 font-semibold">
+            <span className={`h-2.5 w-2.5 rounded-full ${active ? 'bg-green-500' : 'bg-orange-500'}`} />
+            {active ? 'Active guild' : 'Inactive guild: frozen'}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {active
+              ? 'Everything below runs for this guild:'
+              : 'None of this runs. Discord Member / Staff roles of this guild are left exactly as they are, so change them by hand in Discord; DreamBot will not add or remove them until the guild is active again.'}
+          </p>
+          {active && (
+            <ul className="text-xs text-muted-foreground list-disc ml-5">
+              {ACTIVE_EFFECTS.map((e) => <li key={e}>{e}</li>)}
+            </ul>
+          )}
+        </div>
+        <Button size="sm" variant={active ? 'outline' : 'default'} className={active ? 'border-orange-500/60 text-orange-500 hover:bg-orange-500/10' : ''} onClick={() => setOpen(true)}>
+          {active ? 'Mark inactive…' : 'Mark active…'}
+        </Button>
+      </div>
+
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={close}>
+          <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-lg border bg-background p-5 space-y-3 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-semibold flex items-center gap-2">
+              <AlertCircle className={`h-5 w-5 ${active ? 'text-orange-500' : 'text-green-500'}`} />
+              {active ? `Mark ${guild.name} inactive?` : `Mark ${guild.name} active again?`}
+            </h3>
+            {active ? (
+              <div className="text-sm space-y-2">
+                <p>This stops, for the whole guild:</p>
+                <ul className="list-disc ml-5 text-muted-foreground">{ACTIVE_EFFECTS.map((e) => <li key={e}>{e}</li>)}</ul>
+                <p className="text-muted-foreground">Discord roles of this guild are frozen as they are now. Members sync and activity data keep being collected.</p>
+              </div>
+            ) : (
+              <div className="text-sm space-y-2">
+                <p>This turns everything back on:</p>
+                <ul className="list-disc ml-5 text-muted-foreground">{ACTIVE_EFFECTS.map((e) => <li key={e}>{e}</li>)}</ul>
+                <p className="text-orange-500">
+                  The next role sync re-applies in-game positions: every Officer / Deputy / Leader gets <b>Staff - {tag}</b> back, including people whose staff role was removed by hand while the guild was inactive.
+                </p>
+              </div>
+            )}
+            <div>
+              <Label className="text-xs text-muted-foreground">Type <span className="font-mono text-foreground">{tag}</span> to confirm</Label>
+              <Input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && matches && !busy) confirm(); if (e.key === 'Escape') close(); }} className="mt-1" />
+            </div>
+            {err && <p className="text-sm text-red-500">{err}</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={close} disabled={busy}>Cancel</Button>
+              <Button onClick={confirm} disabled={!matches || busy} className={active ? 'bg-orange-600 hover:bg-orange-700 text-white' : ''}>
+                {busy && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
+                {active ? 'Mark inactive' : 'Mark active'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const numberInput = (v: string) => (v === '' ? 0 : parseInt(v) || 0);
 
-function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsActive, currentIsAssault, onSaved }: {
-  guildId: string; guildName: string; currentMinLevel: number; currentIsActive: boolean; currentIsAssault: boolean; onSaved: () => void;
+function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAssault, onSaved }: {
+  guildId: string; guildName: string; currentMinLevel: number; currentIsAssault: boolean; onSaved: () => void;
 }) {
   const api = useApiClient();
   const { currentGuild, isSuperAdmin } = useAuth();
@@ -106,7 +208,6 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAc
     raids: [],
   });
   const [minLevel, setMinLevel] = useState<number>(currentMinLevel);
-  const [isActive, setIsActive] = useState<boolean>(currentIsActive);
   const [isAssault, setIsAssault] = useState<boolean>(currentIsAssault);
   const [buildings, setBuildings] = useState<Building[]>([]);
   const [loading, setLoading] = useState(true);
@@ -204,7 +305,8 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAc
             raids: settings.raids,
           },
         }, { guildId }),
-        api.patch('/api/admin/guild-meta', { guild_id: guildId, min_level: minLevel, is_active: isActive, is_assault: isAssault }, { guildId }),
+        // is_active is NOT saved here: it has its own confirmed toggle (GuildActiveStatus).
+        api.patch('/api/admin/guild-meta', { guild_id: guildId, min_level: minLevel, is_assault: isAssault }, { guildId }),
       ]);
       const configData = await configRes.json();
       if (!configRes.ok) throw new Error(configData.error || 'Failed to save config');
@@ -261,7 +363,9 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAc
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 lg:grid-cols-2">
+      {/* Two independent columns (not grid rows): the tall Activity policy on the left, the short
+          sections stacked on the right, so no row stretches and leaves empty space. */}
+      <div className="grid gap-4 lg:grid-cols-2 items-start">
         <Section title="Requirement & bank" desc="What members must donate. Checked once a day at 11:48 UTC.">
           <div className="flex gap-4">
             {(['daily', 'weekly'] as const).map((p) => (
@@ -310,111 +414,112 @@ function GuildSettingsSection({ guildId, guildName, currentMinLevel, currentIsAc
           )}
         </Section>
 
-        <Section title="Raids & level" desc="Shown on the guild directory, guild pages and the raid schedule.">
-          <div>
-            <Label className="text-xs text-muted-foreground">Min combat level (CL)</Label>
-            <Input type="number" value={minLevel} onChange={(e) => setMinLevel(parseInt(e.target.value) || 0)} className="mt-1 w-36" />
-          </div>
-          <Check2 checked={isActive} onChange={setIsActive} label="Guild is active" hint="Inactive guilds are hidden from the directory and get no inactivity warnings or reports." />
-          <Check2 checked={isAssault} onChange={setIsAssault} label="Assault guild" hint="Runs no raids; shows on the Assault pages." />
-          {!isAssault && (
+        <div className="space-y-4">
+          <Section title="Raids & level" desc="Shown on the guild directory, guild pages and the raid schedule.">
             <div>
-              <Label className="text-xs text-muted-foreground">Raids this guild runs</Label>
-              <div className="mt-1 grid sm:grid-cols-2 gap-x-4 gap-y-1">
-                {RAIDS.map((r) => (
-                  <label key={r.key} className="flex items-center gap-2 text-sm cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="rounded"
-                      checked={settings.raids.includes(r.key)}
-                      onChange={(e) => set('raids', e.target.checked ? [...settings.raids, r.key] : settings.raids.filter((k) => k !== r.key))}
-                    />
-                    <span>CL {r.min_cl}</span>
-                    <span className="text-xs text-muted-foreground">{r.name}</span>
+              <Label className="text-xs text-muted-foreground">Min combat level (CL)</Label>
+              <Input type="number" value={minLevel} onChange={(e) => setMinLevel(parseInt(e.target.value) || 0)} className="mt-1 w-36" />
+            </div>
+            <Check2 checked={isAssault} onChange={setIsAssault} label="Assault guild" hint="Runs no raids; shows on the Assault pages." />
+            {!isAssault && (
+              <div>
+                <Label className="text-xs text-muted-foreground">Raids this guild runs</Label>
+                <div className="mt-1 grid sm:grid-cols-2 gap-x-4 gap-y-1">
+                  {RAIDS.map((r) => (
+                    <label key={r.key} className="flex items-center gap-2 text-sm cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="rounded"
+                        checked={settings.raids.includes(r.key)}
+                        onChange={(e) => set('raids', e.target.checked ? [...settings.raids, r.key] : settings.raids.filter((k) => k !== r.key))}
+                      />
+                      <span>CL {r.min_cl}</span>
+                      <span className="text-xs text-muted-foreground">{r.name}</span>
+                    </label>
+                  ))}
+                </div>
+                {settings.raids.length === 0 && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    None ticked: defaults to {guildRaids(null, minLevel)[0] ? `the CL ${guildRaids(null, minLevel)[0].min_cl} raid` : 'nothing (no raid matches the min CL)'}.
+                  </p>
+                )}
+              </div>
+            )}
+          </Section>
+
+          <Section title="Buildings" desc="Active buildings decide which deposits count and feed the guild hall post.">
+            {buildings.length ? (
+              <div className="grid grid-cols-2 gap-2">
+                {buildings.map((b) => (
+                  <label key={b.id} className="flex items-center gap-2 text-sm cursor-pointer">
+                    <input type="checkbox" className="rounded" checked={settings.active_buildings.includes(b.id)} onChange={() => toggleBuilding(b.id)} />
+                    {b.name}
                   </label>
                 ))}
               </div>
-              {settings.raids.length === 0 && (
-                <p className="text-xs text-muted-foreground mt-1">
-                  None ticked: defaults to {guildRaids(null, minLevel)[0] ? `the CL ${guildRaids(null, minLevel)[0].min_cl} raid` : 'nothing (no raid matches the min CL)'}.
-                </p>
-              )}
-            </div>
-          )}
-        </Section>
-
-        <Section title="Buildings" desc="Active buildings decide which deposits count and feed the guild hall post.">
-          {buildings.length ? (
-            <div className="grid grid-cols-2 gap-2">
-              {buildings.map((b) => (
-                <label key={b.id} className="flex items-center gap-2 text-sm cursor-pointer">
-                  <input type="checkbox" className="rounded" checked={settings.active_buildings.includes(b.id)} onChange={() => toggleBuilding(b.id)} />
-                  {b.name}
-                </label>
-              ))}
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">No buildings defined.</p>
-          )}
-        </Section>
-
-        {isLeaderOfThisGuild && (
-          <Section title="IdleMMO API key" desc="Used for the daily activity fetch, member sync and the guild hall post. Leader only.">
-            {/* Plain text field, empty by default: a prefilled password field let phones autofill a
-                saved password or append the paste to the hidden old key, so new keys never took. */}
-            <div className="flex gap-2">
-              <Input
-                type="text"
-                name="idlemmo-api-key"
-                value={settings.api_key}
-                onChange={(e) => { set('api_key', e.target.value); setKeyCheck(null); }}
-                placeholder={keyHint ? `Saved key ${keyHint}. Paste a new one to replace it` : 'Paste API key...'}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                data-1p-ignore
-                data-lpignore="true"
-                data-form-type="other"
-                className="font-mono text-xs"
-              />
-              <Button
-                  size="sm"
-                  variant="outline"
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      const t = (await navigator.clipboard.readText()).replace(/\s+/g, '');
-                      if (t) { set('api_key', t); setKeyCheck(null); }
-                    } catch { /* no clipboard access: long-press paste still works */ }
-                  }}
-                >
-                  Paste
-                </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {keyHint ? <>Leave empty to keep the saved key ({keyHint}). </> : null}
-              Create the key in IdleMMO while playing the guild leader or an officer of this guild.
-              {savedAt && <> Settings last saved {new Date(savedAt).toLocaleString()}.</>}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={handleCheckKey} disabled={checkingKey || (!settings.api_key && !keyHint)}>
-                {checkingKey ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Check className="h-3 w-3 mr-1" />}
-                Test key
-              </Button>
-              <Button size="sm" variant="outline" onClick={handleSyncMembers} disabled={syncing}>
-                {syncing ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <RefreshCw className="h-3 w-3 mr-1" />}
-                Sync members now
-              </Button>
-            </div>
-            {keyCheck && (
-              <p className={`text-xs flex items-start gap-1.5 ${keyCheck.ok ? 'text-green-500' : 'text-destructive'}`}>
-                {keyCheck.ok ? <Check className="h-3.5 w-3.5 mt-px shrink-0" /> : <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0" />}
-                {keyCheck.text}
-              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">No buildings defined.</p>
             )}
           </Section>
-        )}
+
+          {isLeaderOfThisGuild && (
+            <Section title="IdleMMO API key" desc="Used for the daily activity fetch, member sync and the guild hall post. Leader only.">
+              {/* Plain text field, empty by default: a prefilled password field let phones autofill a
+                  saved password or append the paste to the hidden old key, so new keys never took. */}
+              <div className="flex gap-2">
+                <Input
+                  type="text"
+                  name="idlemmo-api-key"
+                  value={settings.api_key}
+                  onChange={(e) => { set('api_key', e.target.value); setKeyCheck(null); }}
+                  placeholder={keyHint ? `Saved key ${keyHint}. Paste a new one to replace it` : 'Paste API key...'}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-form-type="other"
+                  className="font-mono text-xs"
+                />
+                <Button
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const t = (await navigator.clipboard.readText()).replace(/\s+/g, '');
+                        if (t) { set('api_key', t); setKeyCheck(null); }
+                      } catch { /* no clipboard access: long-press paste still works */ }
+                    }}
+                  >
+                    Paste
+                  </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {keyHint ? <>Leave empty to keep the saved key ({keyHint}). </> : null}
+                Create the key in IdleMMO while playing the guild leader or an officer of this guild.
+                {savedAt && <> Settings last saved {new Date(savedAt).toLocaleString()}.</>}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={handleCheckKey} disabled={checkingKey || (!settings.api_key && !keyHint)}>
+                  {checkingKey ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Check className="h-3 w-3 mr-1" />}
+                  Test key
+                </Button>
+                <Button size="sm" variant="outline" onClick={handleSyncMembers} disabled={syncing}>
+                  {syncing ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <RefreshCw className="h-3 w-3 mr-1" />}
+                  Sync members now
+                </Button>
+              </div>
+              {keyCheck && (
+                <p className={`text-xs flex items-start gap-1.5 ${keyCheck.ok ? 'text-green-500' : 'text-destructive'}`}>
+                  {keyCheck.ok ? <Check className="h-3.5 w-3.5 mt-px shrink-0" /> : <AlertCircle className="h-3.5 w-3.5 mt-px shrink-0" />}
+                  {keyCheck.text}
+                </p>
+              )}
+            </Section>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -832,7 +937,8 @@ export default function AdminPageContent() {
               <span>{guild.member_count} site user{guild.member_count !== 1 ? 's' : ''}</span>
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            <GuildActiveStatus guild={guild} onChanged={fetchGuilds} />
             <Tabs defaultValue="settings">
               <TabsList>
                 <TabsTrigger value="settings">Settings</TabsTrigger>
@@ -845,7 +951,6 @@ export default function AdminPageContent() {
                   guildId={guild.id}
                   guildName={guild.name}
                   currentMinLevel={guild.min_level}
-                  currentIsActive={guild.is_active ?? true}
                   currentIsAssault={guild.is_assault ?? false}
                   onSaved={fetchGuilds}
                 />

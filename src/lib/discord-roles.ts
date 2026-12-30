@@ -1,8 +1,12 @@
 /**
  * Discord role sync (Dream Hub step 8): in-game guild + position → Discord roles, add AND remove.
  *
- *  - Every active character in Dream guild X (inactive guilds included) gives its Discord user `Member - X`.
+ *  - Every active character in active Dream guild X gives its Discord user `Member - X`.
  *  - OFFICER / DEPUTY / LEADER also get `Staff - X`.
+ *  - Inactive guilds (guilds.is_active = false) are frozen: their Member / Staff roles are never added
+ *    or removed, so staff can manage them by hand (e.g. take Staff away from a deputy of a dead guild).
+ *    Sync resumes when the guild is marked active again (Admin → Guilds, with confirmation).
+ *    A character in an inactive guild still counts as "in a Dream guild" (no `Retired Member`).
  *  - Known people (a character with this discord_id exists) in no Dream guild get `Retired Member`,
  *    which is removed again when they rejoin.
  *  - Only the roles listed here are ever touched. Global Officer/Deputy/Leadership/Holiday sit above
@@ -134,6 +138,8 @@ interface SyncCtx {
   pending: Record<string, string>;
   /** guilds.id whose members sync is fresh enough to trust for removals. */
   freshGuilds: Set<string>;
+  /** guilds.id marked inactive: their Member / Staff roles are frozen (never added or removed). */
+  frozenGuilds: Set<string>;
 }
 
 /** Managed role ids → names, including the achievement rank roles that exist. */
@@ -165,19 +171,27 @@ async function loadFreshGuilds(supabase: SupabaseClient): Promise<Set<string>> {
   return out;
 }
 
+/** Inactive Dream guilds: their roles are left alone by every sync. */
+export async function loadFrozenGuilds(supabase: SupabaseClient): Promise<Set<string>> {
+  const { data, error } = await supabase.from('guilds').select('id').eq('is_active', false);
+  if (error) throw error; // never sync with an unknown freeze list: that would re-add frozen roles
+  return new Set((data ?? []).map((g) => String(g.id)));
+}
+
 async function loadCtx(supabase: SupabaseClient, chars: Map<string, CharRow[]>, mode: SyncCtx['mode']): Promise<SyncCtx> {
-  const [keeps, rankRoles, pending, freshGuilds] = await Promise.all([
+  const [keeps, rankRoles, pending, freshGuilds, frozenGuilds] = await Promise.all([
     loadKeeps(supabase),
     loadRankRoles(supabase),
     mode === 'full' ? loadPending(supabase) : Promise.resolve({}),
     mode === 'full' ? loadFreshGuilds(supabase) : Promise.resolve(new Set<string>()),
+    loadFrozenGuilds(supabase),
   ]);
   const hasRanks = RANKS.some((r) => rankRoles[r.key]);
   const memberIds = Array.from(chars.values()).flat().map((c) => c.id);
   const lifetime = hasRanks ? await lifetimeXpByMember(supabase, memberIds) : new Map<string, number>();
   const latest = rankRoles[CHAMPION_KEY] ? await latestChampions(supabase) : null;
   const champions = new Set((latest?.standings ?? []).flatMap((s) => s.member_ids ?? [s.member_id]));
-  return { keeps, rankRoles, managed: new Set(roleNames(rankRoles).keys()), lifetime, champions, mode, pending, freshGuilds };
+  return { keeps, rankRoles, managed: new Set(roleNames(rankRoles).keys()), lifetime, champions, mode, pending, freshGuilds, frozenGuilds };
 }
 
 /** Dream XP of a person: every character carries its account's lifetime total; take the highest. */
@@ -186,18 +200,20 @@ export function personXp(chars: CharRow[], lifetime: Map<string, number>): numbe
 }
 
 /** Roles a known person should hold. */
-export function desiredRoles(chars: CharRow[], ctx?: Pick<SyncCtx, 'rankRoles' | 'lifetime' | 'champions'>): Set<string> {
+export function desiredRoles(chars: CharRow[], ctx?: Pick<SyncCtx, 'rankRoles' | 'lifetime' | 'champions' | 'frozenGuilds'>): Set<string> {
   const want = new Set<string>();
+  let inDreamGuild = false;
   for (const c of chars) {
-    // Every Dream guild counts, inactive ones too: "inactive" only means no activity requirement /
-    // reports; the guild still exists and is synced daily like the others.
     if (!c.is_active || !c.current_guild_id) continue;
     const g = GUILD_ROLES[c.current_guild_id];
     if (!g) continue;
+    inDreamGuild = true;
+    // Inactive guild: roles frozen, managed by hand (see header). diff() also never removes them.
+    if (ctx?.frozenGuilds.has(c.current_guild_id)) continue;
     want.add(g.member);
     if (STAFF_POSITIONS.has((c.position ?? '').toUpperCase())) want.add(g.staff);
   }
-  if (want.size === 0) want.add(RETIRED_ROLE);
+  if (!inDreamGuild) want.add(RETIRED_ROLE);
   if (ctx) {
     const rank = rankFor(personXp(chars, ctx.lifetime));
     const role = rank ? ctx.rankRoles[rank.key] : undefined;
@@ -214,8 +230,13 @@ function diff(member: DiscordGuildMember, chars: CharRow[], ctx: SyncCtx): RoleC
   const id = member.user!.id;
   const keeps = ctx.keeps;
   const want = desiredRoles(chars, ctx);
-  const have = new Set(member.roles.filter((r) => ctx.managed.has(r)));
-  let add = Array.from(want).filter((r) => !have.has(r));
+  // Frozen (inactive guild) roles are invisible to the sync: never added, never removed.
+  const frozen = (r: string) => {
+    const gid = GUILD_OF_ROLE.get(r);
+    return !!gid && ctx.frozenGuilds.has(gid);
+  };
+  const have = new Set(member.roles.filter((r) => ctx.managed.has(r) && !frozen(r)));
+  let add = Array.from(want).filter((r) => !have.has(r) && !frozen(r));
   const removeAll = Array.from(have).filter((r) => !want.has(r));
   const kept = removeAll.filter((r) => keeps.has(`${id}:${r}`));
   const candidates = removeAll.filter((r) => !keeps.has(`${id}:${r}`));
@@ -230,8 +251,8 @@ function diff(member: DiscordGuildMember, chars: CharRow[], ctx: SyncCtx): RoleC
   };
   const remove = candidates.filter(canRemove);
   const deferred = candidates.filter((r) => !canRemove(r));
-  // Still holding a guild member role (kept or deferred) → not retired yet.
-  const stillMember = [...kept, ...deferred].some((r) => MEMBER_ROLE_IDS.has(r));
+  // Still holding a guild member role (kept, deferred or frozen) → not retired yet.
+  const stillMember = [...kept, ...deferred, ...member.roles.filter(frozen)].some((r) => MEMBER_ROLE_IDS.has(r));
   if (stillMember) add = add.filter((r) => r !== RETIRED_ROLE);
   if (!add.length && !remove.length && !kept.length && !deferred.length) return null;
   const sorted = [...chars].sort((a, b) => Number(!!b.is_active) - Number(!!a.is_active));
