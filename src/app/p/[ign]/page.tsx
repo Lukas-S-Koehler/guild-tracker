@@ -111,7 +111,7 @@ export default function ProfilePage() {
           <div className="flex flex-wrap items-center gap-4">
             <Avatar url={main.avatar_url} name={main.ign} size="h-16 w-16 border-2 border-sky-400/60" />
             <div className="min-w-0 flex-1">
-              <h1 className="text-2xl sm:text-3xl font-bold text-white truncate">
+              <h1 className="text-2xl sm:text-3xl font-bold text-foreground truncate">
                 {main.ign}
                 {ach.title && <span className="ml-2 text-base font-medium italic text-crystal-light">{ach.title.name}</span>}
               </h1>

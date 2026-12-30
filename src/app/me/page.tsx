@@ -186,7 +186,7 @@ export default function MePage() {
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <h1 className="text-2xl sm:text-3xl font-bold text-white truncate">{hero ? hero.ign : selected.label}</h1>
+              <h1 className="text-2xl sm:text-3xl font-bold text-foreground truncate">{hero ? hero.ign : selected.label}</h1>
               <div className="flex flex-wrap items-center gap-2 mt-1 text-sm text-sky-100/80">
                 {hero ? (
                   <>
@@ -216,7 +216,7 @@ export default function MePage() {
                 {status.exempt ? 'Exempt (leadership)' : WARN_LABEL[status.warning_level]}
               </Badge>
             )}
-            <Link href={profilePath(main.ign)} className="text-xs text-sky-100/70 hover:text-white underline-offset-4 hover:underline">
+            <Link href={profilePath(main.ign)} className="text-xs text-sky-100/70 hover:text-foreground underline-offset-4 hover:underline">
               Your profile →
             </Link>
           </div>

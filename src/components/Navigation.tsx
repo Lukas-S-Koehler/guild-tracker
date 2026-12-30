@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { DreamWordmark } from '@/components/brand/DreamMark';
 import { useAccess } from '@/lib/use-access';
+import ThemeToggle from '@/components/ThemeToggle';
 
 type NavItem = { href: string; label: string; desc?: string; icon: LucideIcon; show?: boolean };
 type NavSection = { title?: string; items: NavItem[] };
@@ -206,6 +207,8 @@ export default function Navigation() {
               </div>
             )}
 
+            <div className="flex min-w-0 items-center gap-2">
+            <ThemeToggle />
             {/* Guild Indicator & User Menu */}
             {currentGuild ? (
               <div className="flex min-w-0 items-center gap-2">
@@ -361,6 +364,7 @@ export default function Navigation() {
                 </Link>
               </div>
             ) : null}
+            </div>
           </div>
         </nav>
       </div>
