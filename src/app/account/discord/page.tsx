@@ -74,9 +74,9 @@ export default function DiscordLinkPage() {
         {c?.status === 'approved' && (
           <p>{c.auto ? <>Staff already knew you, so <b>{c.ign}</b> is claimed and approved.</> : <>Your account <b>{c.ign}</b> is claimed.</>} Your guild roles in Discord update now.</p>
         )}
-        {c?.status === 'pending' && <p>Your claim on <b>{c.ign}</b> is waiting for an officer of your guild.</p>}
+        {c?.status === 'pending' && <p>Your claim on <b>{c.ign}</b> is waiting for an officer of your guild to approve it by hand (staff haven&apos;t matched this Discord to that character yet).</p>}
         {result?.conflict && <p className="text-amber-500">{result.conflict}</p>}
-        {!c && !result?.conflict && <p>Next: claim your main character. An officer of your guild approves it.</p>}
+        {!c && !result?.conflict && <p>Staff haven&apos;t matched this Discord to a character yet, so no instant claim. Next: request your main character on the site; an officer of your guild approves it by hand.</p>}
         <div className="flex gap-2">
           {c?.status === 'approved' ? (
             <Link href="/me"><Button>Open my dashboard</Button></Link>

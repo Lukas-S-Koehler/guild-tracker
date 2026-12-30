@@ -29,8 +29,9 @@ export function ClaimPrompt({ signedIn }: { signedIn: boolean }) {
       <p className="text-sm flex items-start gap-2">
         <MessageSquare className="h-4 w-4 mt-0.5 shrink-0 text-crystal" />
         <span>
-          <b>Fastest:</b> run <code className="rounded bg-muted px-1">/claim</code> in our Discord. It links your account and claims your character
-          straight away, no approval needed.
+          <b>Fastest:</b> run <code className="rounded bg-muted px-1">/claim</code> in our Discord. It links your Discord instantly and, if staff
+          already matched you to your character, claims it straight away with no approval. Claiming on the site instead sends a request a guild
+          officer approves by hand.
         </span>
       </p>
     </div>

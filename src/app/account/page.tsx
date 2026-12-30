@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, UserCircle, X } from 'lucide-react';
+import { Clock, Loader2, MessageSquare, UserCircle, X, Zap } from 'lucide-react';
 import { useAuth, type AccountCharacter } from '@/contexts/AuthContext';
 
 interface Claim {
@@ -84,7 +84,7 @@ export default function AccountPage() {
     });
     const data = await res.json();
     if (!res.ok) return setMsg({ tone: 'err', text: data.error ?? 'Request failed' });
-    setMsg({ tone: 'ok', text: `Requested ${r.ign}. A leader, deputy or officer of ${r.guild_nickname ?? 'the guild'} will review it.` });
+    setMsg({ tone: 'ok', text: `Requested ${r.ign}. A leader, deputy or officer of ${r.guild_nickname ?? 'the guild'} has to approve it by hand. Want it faster? Run /claim in Discord.` });
     setQ('');
     load();
   }
@@ -180,7 +180,7 @@ export default function AccountPage() {
             </>
           ) : (
             <span className="text-muted-foreground">
-              Not linked. Run <code className="text-xs">/claim</code> in the Dream Guilds Discord and press “Link my account”.
+              Not linked. Run <code className="text-xs">/claim</code> in the Dream Guilds Discord and press “Link my account”: it links instantly, no approval.
             </span>
           )}
         </div>
@@ -190,6 +190,16 @@ export default function AccountPage() {
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-base">Requests</CardTitle></CardHeader>
           <CardContent className="space-y-2">
+            {pending.some((c) => c.status === 'pending') && (
+              <p className="flex items-start gap-2 text-xs text-muted-foreground">
+                <Clock className="h-3.5 w-3.5 mt-0.5 shrink-0 text-amber-400" />
+                <span>
+                  Waiting for a leader, deputy or officer to approve it by hand. Don&apos;t want to wait? Run{' '}
+                  <code className="rounded bg-muted px-1">/claim</code> in Discord and press “Link my account”. If staff already matched your
+                  Discord to this character, it&apos;s approved on the spot.
+                </span>
+              </p>
+            )}
             {pending.map((c) => (
               <div key={c.id} className="flex items-center gap-2 text-sm">
                 <span className="font-medium">{c.member?.ign ?? 'Unknown'}</span>
@@ -219,11 +229,33 @@ export default function AccountPage() {
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Claim a character</CardTitle>
           <CardDescription>
-            Search your main character (it must be in a Dream guild). IdleMMO allows one account per person, so you claim it once:
-            all its characters (up to 5) come with it automatically.
+            IdleMMO allows one account per person, so you claim it once: all its characters (up to 5) come with it automatically.
+            Two ways to do it:
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="rounded-lg border-2 border-crystal/40 bg-crystal/5 p-3 text-sm space-y-1">
+              <p className="flex items-center gap-1.5 font-semibold">
+                <Zap className="h-4 w-4 text-crystal" /> Instant: <code className="rounded bg-muted px-1">/claim</code> in Discord
+                <Badge variant="outline" className="ml-auto bg-green-500/10 text-green-500 border-green-500/40">no approval</Badge>
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Run <code>/claim</code> in the Dream Guilds Discord and press “Link my account”. Your Discord links right away, and if staff
+                already matched your Discord to your character (most guild members), your account is claimed and approved on the spot.
+              </p>
+            </div>
+            <div className="rounded-lg border p-3 text-sm space-y-1">
+              <p className="flex items-center gap-1.5 font-semibold">
+                <MessageSquare className="h-4 w-4 text-muted-foreground" /> Request here
+                <Badge variant="outline" className="ml-auto bg-amber-500/10 text-amber-400 border-amber-500/40">manual approval</Badge>
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Search your main below (it must be in a Dream guild) and press Request. A leader, deputy or officer of your guild has to approve
+                it by hand, so it can take a while.
+              </p>
+            </div>
+          </div>
           <Input placeholder="Search IGN…" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-xs h-9" />
           {msg && <p className={`text-sm ${msg.tone === 'ok' ? 'text-green-500' : 'text-red-500'}`}>{msg.text}</p>}
           {searching && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -243,7 +275,7 @@ export default function AccountPage() {
                   ) : requested ? (
                     <Badge variant="outline">requested</Badge>
                   ) : (
-                    <Button size="sm" variant="outline" className="h-7" onClick={() => claim(r)}>Claim</Button>
+                    <Button size="sm" variant="outline" className="h-7" onClick={() => claim(r)}>Request</Button>
                   )}
                 </div>
               );

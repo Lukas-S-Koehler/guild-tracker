@@ -14,7 +14,10 @@ export default function AccountBanner() {
     <div className="border-b bg-amber-500/10 text-amber-200">
       <div className="container mx-auto px-4 py-2 text-sm flex flex-wrap items-center gap-2">
         <Clock className="h-4 w-4 shrink-0" />
-        <span>You&apos;re signed in, but not assigned to a character yet. You can browse like a guest for now.</span>
+        <span>
+          You&apos;re signed in, but not assigned to a character yet. You can browse like a guest for now. Skip the wait: run{' '}
+          <code className="rounded bg-black/20 px-1">/claim</code> in Discord to link instantly.
+        </span>
         <Link href="/account" className="underline font-medium ml-auto">Claim your character →</Link>
       </div>
     </div>
