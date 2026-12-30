@@ -45,10 +45,10 @@ export async function GET(req: NextRequest) {
 
     const [logs, events, awayRows] = await Promise.all([
       ids.length
-        ? fetchAllRows<{ id: string; member_id: string; log_date: string; raids: number; gold_donated: number; deposits_gold: number; met_requirement: boolean }>(
+        ? fetchAllRows<{ id: string; member_id: string; log_date: string; raids: number; gold_donated: number; deposits_gold: number; met_requirement: boolean; bank_used: number | null; bank_earned: number | null }>(
             (from, to) => supabase
               .from('daily_logs')
-              .select('id, member_id, log_date, raids, gold_donated, deposits_gold, met_requirement')
+              .select('id, member_id, log_date, raids, gold_donated, deposits_gold, met_requirement, bank_used, bank_earned')
               .eq('guild_id', guildId)
               .in('member_id', ids)
               .gte('log_date', startDay)
@@ -118,6 +118,8 @@ export async function GET(req: NextRequest) {
         t.gold += l.gold_donated ?? 0;
         t.deposits += l.deposits_gold ?? 0;
         t.met ||= !!l.met_requirement;
+        if (l.bank_used) t.bankUsed = (t.bankUsed ?? 0) + l.bank_used;
+        if (l.bank_earned) t.bankEarned = (t.bankEarned ?? 0) + l.bank_earned;
       }
       cellByLog.set(l.id, { c, alt, who: byId.get(l.member_id)?.ign ?? '' });
     }

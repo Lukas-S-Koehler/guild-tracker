@@ -18,7 +18,7 @@ import HallTab from '@/components/activity/HallTab';
 import CronCountdown from '@/components/CronCountdown';
 import { RANGES, parseRange, type RangeKey } from '@/lib/activity-range';
 import type { ActivityPolicy } from '@/lib/activity-policy';
-import type { Column, GridMember, ItemImages } from '@/lib/activity-grid';
+import { overlayBank, type Column, type GridMember, type ItemImages } from '@/lib/activity-grid';
 import type { OverviewResponse } from '@/app/api/overview/route';
 
 interface GuildStatus {
@@ -119,8 +119,9 @@ function OverviewPageContent() {
       ]);
       const data = await gridRes.json();
       if (!gridRes.ok) throw new Error(data.error || 'Failed to load activity');
-      setGrid(data);
       const ov: OverviewResponse | null = overviewRes.ok ? await overviewRes.json() : null;
+      // Bank coverage from the overview check (no-log days, shared alt bank) goes into the cells.
+      setGrid({ ...data, members: overlayBank(data.members, ov) });
       setWarnings(new Map((ov?.members ?? []).map((m) => [m.id, { id: m.id, warning_level: m.warning_level, days_inactive: m.days_inactive }])));
       setBanks(new Map((ov?.members ?? []).filter((m) => ov?.config.overflow_enabled).map((m) => [m.id, m.combined_bank_balance])));
       setSummary(ov?.summary ?? null);

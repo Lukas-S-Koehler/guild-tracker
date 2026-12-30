@@ -1,6 +1,6 @@
 'use client';
 
-import { Swords } from 'lucide-react';
+import { Landmark, Swords } from 'lucide-react';
 import ItemIcon from '@/components/guide/ItemIcon';
 import { formatGold } from '@/lib/utils';
 import { questNote } from '@/lib/contributions';
@@ -11,6 +11,7 @@ export interface HoverTarget { member: GridMember; col: Column; rect: DOMRect }
 
 const STATE_TEXT: Record<CellState, string> = {
   met: 'Requirement met',
+  banked: 'Met with bank gold',
   mixed: 'Partly met',
   short: 'Active, short',
   none: 'No activity',
@@ -19,7 +20,7 @@ const STATE_TEXT: Record<CellState, string> = {
   before: 'Not in the guild yet',
 };
 const STATE_DOT: Record<CellState, string> = {
-  met: 'bg-emerald-400', mixed: 'bg-emerald-400/50', short: 'bg-amber-400', none: 'bg-red-400', away: 'bg-sky-400', today: 'bg-muted-foreground', before: 'bg-muted',
+  met: 'bg-emerald-400', banked: 'bg-amber-300', mixed: 'bg-emerald-400/50', short: 'bg-amber-400', none: 'bg-red-400', away: 'bg-sky-400', today: 'bg-muted-foreground', before: 'bg-muted',
 };
 const SECTIONS: Array<{ kind: CellItem['kind']; label: string }> = [
   { kind: 'challenge', label: 'Challenge' },
@@ -113,8 +114,20 @@ export default function CellHoverCard({ target, policy, today, images }: { targe
       {items.length === 0 && v.gold > 0 && (
         <div className="flex justify-between"><span>Gold counted</span><span className="font-semibold tabular-nums">🪙 {formatGold(v.gold)}</span></div>
       )}
+      {(v.bankUsed > 0 || v.bankEarned > 0) && (
+        <>
+          <div className="my-2 border-t" />
+          <div className="flex items-center gap-1.5 font-semibold"><Landmark className="h-3.5 w-3.5 text-amber-300" />Bank</div>
+          {v.bankUsed > 0 && (
+            <div className="flex justify-between"><span className="text-muted-foreground">Paid the gap</span><span className="tabular-nums text-amber-300">−{formatGold(v.bankUsed)}</span></div>
+          )}
+          {v.bankEarned > 0 && (
+            <div className="flex justify-between"><span className="text-muted-foreground">Extra saved</span><span className="tabular-nums text-emerald-400">+{formatGold(v.bankEarned)}</span></div>
+          )}
+        </>
+      )}
       {items.length === 0 && v.gold === 0 && v.raids === 0 && state !== 'today' && state !== 'away' && (
-        <div className="mt-1 text-xs text-muted-foreground">Nothing in the guild log.</div>
+        <div className="mt-1 text-xs text-muted-foreground">{v.bankUsed > 0 ? 'Nothing in the guild log; the bank covered it.' : 'Nothing in the guild log.'}</div>
       )}
     </div>
   );

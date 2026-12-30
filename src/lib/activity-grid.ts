@@ -3,6 +3,8 @@
  * Cell state follows the guild's activity policy (src/lib/activity-policy.ts):
  *  daily guilds  → green = requirement met that day (bank included, as stored by the processor)
  *  weekly guilds → green = counted gold that day (the week total is what's judged, shown per row)
+ * Bank: `bankUsed`/`bankEarned` per cell come from daily_logs; the overview page overlays the
+ * overview check's coverage (days with no log that the bank still covers, shared alt bank) on top.
  */
 import { countedGold, goldRequired, raidsRequired, type ActivityPolicy } from '@/lib/activity-policy';
 import { addDays, type RangeKey } from '@/lib/activity-range';
@@ -17,7 +19,14 @@ export interface GridCell {
   actions: number;
   /** Contributed items that day (daily ranges only). `who` = character, for merged alts. */
   items?: CellItem[];
+  /** Gold the bank paid toward the requirement that day (own + shared alt bank). */
+  bankUsed?: number;
+  /** Gold above the requirement that went into the bank that day. */
+  bankEarned?: number;
 }
+
+/** Week-level bank movement for weekly guilds (ISO week key → amounts). */
+export type WeekBank = Record<string, { used: number; earned: number }>;
 
 export interface GridAlt {
   id: string;
@@ -26,11 +35,12 @@ export interface GridAlt {
   position: string | null;
   total_level: number | null;
   cells: Record<string, GridCell>;
+  week_bank?: WeekBank;
 }
 
 /** An alt as a stand-alone grid member (for its sub-row): own cells, the account's join date and holidays. */
 export const altAsMember = (main: GridMember, alt: GridAlt): GridMember => ({
-  ...main, id: alt.id, ign: alt.ign, avatar_url: alt.avatar_url, position: alt.position, total_level: alt.total_level, alts: [], cells: alt.cells,
+  ...main, id: alt.id, ign: alt.ign, avatar_url: alt.avatar_url, position: alt.position, total_level: alt.total_level, alts: [], cells: alt.cells, week_bank: alt.week_bank,
 });
 
 export interface CellItem {
@@ -60,9 +70,12 @@ export interface GridMember {
   /** Holiday days (game days) inside the range, from /away. */
   away_days: string[];
   cells: Record<string, GridCell>;
+  /** Weekly guilds: bank movement per ISO week (from the overview check). */
+  week_bank?: WeekBank;
 }
 
-export type CellState = 'met' | 'short' | 'none' | 'away' | 'today' | 'before' | 'mixed';
+/** `banked` = requirement met only because the bank paid the shortfall. */
+export type CellState = 'met' | 'banked' | 'short' | 'none' | 'away' | 'today' | 'before' | 'mixed';
 export type GridView = 'overview' | 'actions' | 'raids' | 'gold';
 
 export interface Column {
@@ -109,6 +122,9 @@ export interface ColumnValue {
   /** Judged days met / judged days (weeks only). */
   met: number;
   judged: number;
+  /** Bank paid in / taken out over the column. */
+  bankUsed: number;
+  bankEarned: number;
 }
 
 const EMPTY: GridCell = { raids: 0, gold: 0, deposits: 0, met: false, actions: 0 };
@@ -120,31 +136,37 @@ function dayState(p: ActivityPolicy, m: GridMember, day: string, today: string, 
   if (m.first_seen && day < m.first_seen && !gold && !c.raids && !c.actions) return 'before';
   if (day === today) return 'today';
   if (away.has(day) && !(p.period === 'daily' ? c.met : gold > 0)) return 'away';
-  if (p.period === 'daily') return c.met ? 'met' : gold > 0 || c.raids > 0 ? 'short' : 'none';
+  if (p.period === 'daily') return c.met ? ((c.bankUsed ?? 0) > 0 ? 'banked' : 'met') : gold > 0 || c.raids > 0 ? 'short' : 'none';
   // Weekly: the week total is judged; a day is green when it adds to what the policy asks for.
   const helps = (goldRequired(p) && gold > 0) || (raidsRequired(p) && c.raids > 0);
   return helps ? 'met' : gold > 0 || c.raids > 0 ? 'short' : 'none';
 }
 
 export function columnValue(p: ActivityPolicy, m: GridMember, col: Column, today: string, away: Set<string>): ColumnValue {
-  let gold = 0, raids = 0, actions = 0, met = 0, judged = 0;
+  let gold = 0, raids = 0, actions = 0, met = 0, judged = 0, bankUsed = 0, bankEarned = 0;
   const states: CellState[] = [];
   for (const d of col.days) {
     const c = m.cells[d] ?? EMPTY;
     gold += countedGold(p, c.gold, c.deposits);
     raids += c.raids;
     actions += c.actions;
+    if (p.period === 'daily') { bankUsed += c.bankUsed ?? 0; bankEarned += c.bankEarned ?? 0; }
     const s = dayState(p, m, d, today, away);
     states.push(s);
-    if (s === 'met' || s === 'short' || s === 'none') judged++;
-    if (s === 'met') met++;
+    if (s === 'met' || s === 'banked' || s === 'short' || s === 'none') judged++;
+    if (s === 'met' || s === 'banked') met++;
+  }
+  // Weekly guilds bank per week, so only week columns carry it.
+  if (p.period === 'weekly' && col.days.length > 1) {
+    const wb = m.week_bank?.[col.key];
+    if (wb) { bankUsed = wb.used; bankEarned = wb.earned; }
   }
   let state: CellState = states[0] ?? 'none';
   if (col.days.length > 1) {
     if (judged === 0) state = states.includes('today') ? 'today' : states.includes('away') ? 'away' : 'before';
     else state = met === judged ? 'met' : met > 0 ? 'mixed' : gold > 0 || raids > 0 ? 'short' : 'none';
   }
-  return { state, gold, raids, actions, met, judged };
+  return { state, gold, raids, actions, met, judged, bankUsed, bankEarned };
 }
 
 export interface RowStats {
@@ -156,16 +178,19 @@ export interface RowStats {
   /** Weekly guilds: counted gold and raids in the current ISO week. */
   weekGold: number;
   weekRaids: number;
+  /** Bank paid toward the requirement over the range (daily) or this week (weekly). */
+  bankUsed: number;
 }
 
 export function rowStats(p: ActivityPolicy, m: GridMember, cols: Column[], today: string): RowStats {
   const away = new Set(m.away_days);
-  const s: RowStats = { gold: 0, raids: 0, actions: 0, met: 0, judged: 0, weekGold: 0, weekRaids: 0 };
+  const s: RowStats = { gold: 0, raids: 0, actions: 0, met: 0, judged: 0, weekGold: 0, weekRaids: 0, bankUsed: 0 };
   for (const col of cols) {
     const v = columnValue(p, m, col, today, away);
-    s.gold += v.gold; s.raids += v.raids; s.actions += v.actions; s.met += v.met; s.judged += v.judged;
+    s.gold += v.gold; s.raids += v.raids; s.actions += v.actions; s.met += v.met; s.judged += v.judged; s.bankUsed += v.bankUsed;
   }
   const wk = getISOWeekKey(today);
+  if (p.period === 'weekly') s.bankUsed = m.week_bank?.[wk]?.used ?? 0;
   for (const [d, c] of Object.entries(m.cells)) {
     if (getISOWeekKey(d) !== wk) continue;
     s.weekGold += countedGold(p, c.gold, c.deposits);
@@ -192,4 +217,68 @@ export function gridCsv(p: ActivityPolicy, members: GridMember[], cols: Column[]
     lines.push([m.ign, m.position ?? '', m.alts.map((a) => a.ign).join(' '), ...cells, Math.round(st.gold), st.raids, st.met, st.judged].map(esc).join(','));
   }
   return lines.join('\n');
+}
+
+/** The bits of the overview check's per-character periods the grid needs (structural, client-safe). */
+interface OverviewBankSource {
+  config: { period: 'daily' | 'weekly' | string; overflow_enabled: boolean };
+  members: Array<{
+    id: string;
+    periods: Record<string, { met_requirement: boolean; bank_used: number; bank_earned: number; shared_bank_covered: boolean; shared_bank_amount: number }>;
+  }>;
+}
+
+/**
+ * Lay the overview check's bank coverage over the grid (its window: last 7 days / 7 weeks).
+ * It knows what the logs alone don't: days with no log the bank still covered, and days covered
+ * by the shared alt bank. Values replace the log-based ones for those days; main rows sum their characters.
+ */
+export function overlayBank(members: GridMember[], ov: OverviewBankSource | null): GridMember[] {
+  if (!ov?.config.overflow_enabled) return members;
+  const periodsOf = new Map(ov.members.map((m) => [m.id, m.periods]));
+  const weekly = ov.config.period === 'weekly';
+  const used = (p: OverviewBankSource['members'][number]['periods'][string]) => p.bank_used + (p.shared_bank_covered ? p.shared_bank_amount : 0);
+  const covered = (p: OverviewBankSource['members'][number]['periods'][string]) => p.met_requirement || p.shared_bank_covered;
+  const blank = (): GridCell => ({ raids: 0, gold: 0, deposits: 0, met: false, actions: 0 });
+
+  return members.map((m) => {
+    const chars = [{ id: m.id, own: null as GridAlt | null }, ...m.alts.map((a) => ({ id: a.id, own: a }))];
+    if (weekly) {
+      const weeksOf = (ids: string[]) => {
+        const out: WeekBank = {};
+        for (const id of ids) {
+          for (const [wk, p] of Object.entries(periodsOf.get(id) ?? {})) {
+            const w = (out[wk] ??= { used: 0, earned: 0 });
+            w.used += used(p);
+            w.earned += p.bank_earned;
+          }
+        }
+        return out;
+      };
+      return { ...m, week_bank: weeksOf(chars.map((c) => c.id)), alts: m.alts.map((a) => ({ ...a, week_bank: weeksOf([a.id]) })) };
+    }
+
+    const cells = { ...m.cells };
+    const touched = new Set<string>();
+    const alts = m.alts.map((a) => ({ ...a, cells: { ...a.cells } }));
+    for (const { id, own } of chars) {
+      const altCells = own ? alts.find((a) => a.id === own.id)!.cells : null;
+      for (const [day, p] of Object.entries(periodsOf.get(id) ?? {})) {
+        const u = used(p), e = p.bank_earned;
+        // Main row: first character seen on a day resets the log-based numbers, the rest add up.
+        const main = (cells[day] = { ...(cells[day] ?? blank()) });
+        if (!touched.has(day)) { main.bankUsed = 0; main.bankEarned = 0; touched.add(day); }
+        main.bankUsed! += u;
+        main.bankEarned! += e;
+        main.met ||= covered(p);
+        if (altCells) {
+          const c = (altCells[day] = { ...(altCells[day] ?? blank()) });
+          c.bankUsed = u;
+          c.bankEarned = e;
+          c.met ||= covered(p);
+        }
+      }
+    }
+    return { ...m, cells, alts };
+  });
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Download, Swords, Palmtree, Users } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Landmark, Swords, Palmtree, Users } from 'lucide-react';
 import { Avatar } from '@/components/CharacterAvatar';
 import PolicyChip from '@/components/activity/PolicyChip';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,7 @@ const VIEWS: Array<{ id: GridView; label: string }> = [
 
 const STATE_CLASS: Record<CellState, string> = {
   met: 'bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25',
+  banked: 'bg-emerald-500/10 text-emerald-100 ring-1 ring-inset ring-amber-400/40 hover:bg-emerald-500/20',
   mixed: 'bg-emerald-500/[0.07] text-foreground hover:bg-emerald-500/15',
   short: 'bg-amber-500/15 text-amber-100 hover:bg-amber-500/25',
   none: 'bg-red-500/10 text-red-200/70 hover:bg-red-500/20',
@@ -163,9 +164,10 @@ export default function ActivityGrid({
         </td>
         <td className={`px-2 text-right tabular-nums whitespace-nowrap ${compact ? 'text-xs text-muted-foreground' : 'text-sm font-medium'}`}>
           {weekly ? (
-            <div className={!compact && weekMet(policy, st.weekGold, st.weekRaids) ? 'text-emerald-400' : ''}>
+            <div className={!compact && (weekMet(policy, st.weekGold, st.weekRaids) || st.bankUsed > 0) ? 'text-emerald-400' : ''}>
               {goldRequired(policy) && <div>{formatGold(st.weekGold)}{!compact && <span className="text-muted-foreground font-normal"> / {formatGold(policy.weeklyRequirement)}</span>}</div>}
               {raidsRequired(policy) && <div className="text-xs">{st.weekRaids}{!compact && <span className="text-muted-foreground font-normal"> / {policy.raidRequirement} raids</span>}</div>}
+              {st.bankUsed > 0 && <div className="flex items-center justify-end gap-0.5 text-[10px] font-normal text-amber-300"><Landmark className="h-3 w-3" />+{formatGold(st.bankUsed)} bank</div>}
             </div>
           ) : formatGold(st.gold)}
         </td>
@@ -243,6 +245,8 @@ export default function ActivityGrid({
               const badge = warn ? WARN_BADGE[warn.warning_level] : null;
               const isMine = [m.id, ...m.alts.map((a) => a.id)].some((id) => mine.has(id));
               const bank = Math.max(banks.get(m.id) ?? 0, ...m.alts.map((a) => banks.get(a.id) ?? 0));
+              // Shared bank cap = per-character limit × characters in this guild (same as the overview check).
+              const bankCap = policy.overflowLimit * (1 + m.alts.length);
               const open = openAlts.has(m.id);
               const groupBar = badge ? badge.bar : isMine ? 'border-l-crystal' : m.alts.length ? 'border-l-violet-400/50' : 'border-l-transparent';
               return (
@@ -274,7 +278,18 @@ export default function ActivityGrid({
                             </span>
                           )}
                           {m.exempt && <span className="inline-block mt-0.5 text-[10px] text-muted-foreground">Not judged</span>}
-                          {bank > 0 && !m.exempt && <span className="ml-1 inline-block mt-0.5 text-[10px] text-amber-300/80" title="Bank (own + alts in this guild): covers short days">🏦 {formatGold(bank)}</span>}
+                          {bank > 0 && !m.exempt && (
+                            <span
+                              className="mt-0.5 flex w-fit items-center gap-1 rounded border border-amber-400/30 bg-amber-400/10 px-1 py-px text-[10px] text-amber-200"
+                              title={`Bank ${formatGold(bank)} of ${formatGold(bankCap)}${m.alts.length ? ' (shared with alts in this guild)' : ''}: pays the gap on short or empty days`}
+                            >
+                              <Landmark className="h-3 w-3" />
+                              <span className="tabular-nums">{formatGold(bank)}</span>
+                              <span className="h-1 w-6 overflow-hidden rounded-full bg-amber-400/20" aria-hidden>
+                                <span className="block h-full rounded-full bg-amber-300/80" style={{ width: `${Math.min(100, (bank / Math.max(1, bankCap)) * 100)}%` }} />
+                              </span>
+                            </span>
+                          )}
                         </div>
                       </div>
                     </td>
@@ -312,6 +327,7 @@ export default function ActivityGrid({
       {/* Legend */}
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <Legend cls={STATE_CLASS.met} label={weekly ? 'Counts toward the week' : 'Requirement met'} />
+        {policy.overflowEnabled && !weekly && <Legend cls={STATE_CLASS.banked} label="Covered by bank" />}
         <Legend cls={STATE_CLASS.short} label={weekly ? "Active, doesn't count" : 'Active, short'} />
         <Legend cls={STATE_CLASS.none} label="Nothing" />
         <Legend cls={STATE_CLASS.away} label="Holiday" />
@@ -334,6 +350,7 @@ function CellBody({ view, v, isWeek }: { view: GridView; v: ReturnType<typeof co
     <>
       {v.raids > 0 && <span className="flex items-center gap-0.5 text-[10px] opacity-90"><Swords className="h-3 w-3" />{v.raids}</span>}
       {v.gold > 0 && <span className="font-semibold">{formatGold(v.gold)}</span>}
+      {v.bankUsed > 0 && <span className="flex items-center gap-0.5 text-[10px] text-amber-300"><Landmark className="h-3 w-3" />{formatGold(v.bankUsed)}</span>}
       {isWeek && v.judged > 0 && <span className="text-[10px] opacity-75">{v.met}/{v.judged}</span>}
     </>
   );
@@ -351,6 +368,7 @@ function heatStyle(view: GridView, v: ReturnType<typeof columnValue>, max: { gol
 function cellTitle(c: Column, v: ReturnType<typeof columnValue>): string {
   const when = c.days.length > 1 ? `${c.days[0]} → ${c.days[c.days.length - 1]}` : c.days[0];
   const parts = [`${when}`, `${formatGold(v.gold)} gold counted`, `${v.raids} raids`, `${v.actions} log entries`];
+  if (v.bankUsed > 0) parts.push(`${formatGold(v.bankUsed)} from bank`);
   if (c.days.length > 1) parts.push(`${v.met}/${v.judged} days met`);
   return parts.join(' · ');
 }
