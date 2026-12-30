@@ -16,7 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import {
   ChevronDown, User, LogOut, Users, Shield, Crown, Gauge, Castle, Activity, Trophy, Swords, Globe, BarChart3, Medal,
   BookOpen, MapPin, CheckSquare, FlaskConical, Calculator, ShieldCheck,
-  KeyRound, UserCircle, type LucideIcon,
+  Settings, type LucideIcon,
 } from 'lucide-react';
 import { DreamWordmark } from '@/components/brand/DreamMark';
 import { useAccess } from '@/lib/use-access';
@@ -327,9 +327,9 @@ export default function Navigation() {
                       </DropdownMenuLabel>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem asChild>
-                        <Link href="/account" className="cursor-pointer">
-                          <UserCircle className="h-4 w-4 mr-2" />
-                          My characters
+                        <Link href="/settings" className="cursor-pointer">
+                          <Settings className="h-4 w-4 mr-2" />
+                          Settings
                         </Link>
                       </DropdownMenuItem>
                       {outsideDream && (
@@ -340,12 +340,6 @@ export default function Navigation() {
                           </Link>
                         </DropdownMenuItem>
                       )}
-                      <DropdownMenuItem asChild>
-                        <Link href="/setup" className="cursor-pointer">
-                          <KeyRound className="h-4 w-4 mr-2" />
-                          API key
-                        </Link>
-                      </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem onClick={() => signOut()}>
                         <LogOut className="h-4 w-4 mr-2" />

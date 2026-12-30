@@ -94,7 +94,7 @@ export default function ProfilePage() {
     return (
       <Message>
         <p className={error.status === 404 ? '' : 'text-red-500'}>{error.text}</p>
-        {error.status === 403 && <Link href="/account"><Button>Claim your character</Button></Link>}
+        {error.status === 403 && <Link href="/settings"><Button>Claim your character</Button></Link>}
       </Message>
     );
   }

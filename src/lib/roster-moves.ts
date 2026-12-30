@@ -359,7 +359,7 @@ export function computeMoves(r: RosterRow, ctx: MoveContext): Move[] {
   const missing = prerequisites(r).filter((p) => !p.ok);
   const setup: Move[] = missing.map((p) => ({
     track: 'setup', toTier: 0, kind: 'setup', title: p.label, detail: p.fix, cost: null,
-    href: p.id === 'gear' ? '/combat' : p.id === 'potions' ? '/assault/potions' : '/setup',
+    href: p.id === 'gear' ? '/combat' : p.id === 'potions' ? '/assault/potions' : '/settings#api-key',
   }));
 
   const results = evaluateGoals(r, ctx.goals);

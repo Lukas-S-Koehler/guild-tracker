@@ -407,7 +407,7 @@ function OwnEligibility() {
             <p>No claimed characters outside the assault guilds.</p>
             <p>
               Characters in an assault guild are on the <Link className="underline" href="/assault/roster">roster</Link>. To check another
-              character, claim it on your <Link className="underline" href="/account">account</Link>.
+              character, claim it on your <Link className="underline" href="/settings">account</Link>.
             </p>
           </CardContent>
         </Card>

@@ -157,7 +157,7 @@ export interface Prereq { id: string; label: string; ok: boolean; fix: string }
 export function prerequisites(r: RosterRow): Prereq[] {
   return [
     { id: 'gear', label: 'Gear on /combat', ok: r.battle.gearSet, fix: 'Pick your gear once on /combat' },
-    { id: 'pets', label: 'Pets visible', ok: !r.pets_hidden, fix: 'Unhide pets in game settings or add your API key in /setup' },
+    { id: 'pets', label: 'Pets visible', ok: !r.pets_hidden, fix: 'Unhide pets in game settings or add your API key in /settings' },
   ];
 }
 

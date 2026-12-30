@@ -140,7 +140,7 @@ function ChallengeInputPageContent() {
             </Link>
           </Button>
           <Button asChild variant="outline" size="sm" className="ml-2">
-            <Link href="/setup">
+            <Link href="/settings#api-key">
               <Settings className="h-4 w-4 mr-2" />
               Settings
             </Link>

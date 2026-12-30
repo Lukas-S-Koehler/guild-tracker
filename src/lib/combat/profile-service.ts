@@ -32,7 +32,7 @@ const isAuthError = (e: unknown) => e instanceof Error && /API Error: (401|403)\
  */
 export async function fetchCharacterSnapshot(userId: string, hashedId: string) {
   const [{ own, fallback }] = await Promise.all([apiKeysFor(userId), ensureCustomPets()]);
-  if (!own && !fallback) throw new Error('No IdleMMO API key available — add yours in /setup.');
+  if (!own && !fallback) throw new Error('No IdleMMO API key available — add yours in /settings.');
 
   let usedFallback = !own;
   let ownKeyRejected = false;
@@ -63,9 +63,9 @@ export async function fetchCharacterSnapshot(userId: string, hashedId: string) {
   if (ownKeyRejected) {
     notice = `IdleMMO rejected your API key (expired or revoked), so a shared key was used${
       petsMissing ? ' and your pets could not be loaded' : ''
-    }. Create a new key at ${API_KEY_SETTINGS_URL} and save it in /setup.`;
+    }. Create a new key at ${API_KEY_SETTINGS_URL} and save it in /settings.`;
   } else if (petsMissing) {
-    notice = `Your pets could not be loaded (they may be hidden in your game settings). Add your own API key from ${API_KEY_SETTINGS_URL} in /setup to sync them automatically.`;
+    notice = `Your pets could not be loaded (they may be hidden in your game settings). Add your own API key from ${API_KEY_SETTINGS_URL} in /settings to sync them automatically.`;
   }
 
   // pet_id → species from non-renamed pets (resolves renamed equipped pets)

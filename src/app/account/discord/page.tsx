@@ -81,7 +81,7 @@ export default function DiscordLinkPage() {
           {c?.status === 'approved' ? (
             <Link href="/me"><Button>Open my dashboard</Button></Link>
           ) : (
-            <Link href="/account"><Button>{c ? 'My characters' : 'Claim my character'}</Button></Link>
+            <Link href="/settings"><Button>{c ? 'My characters' : 'Claim my character'}</Button></Link>
           )}
         </div>
       </div>

@@ -98,7 +98,7 @@ function MeAssaultInner() {
     return (
       <div className="max-w-xl mx-auto py-16 text-center space-y-3">
         <p>Claim your IdleMMO character to see your assault season.</p>
-        <Link href="/account"><Button>Claim character</Button></Link>
+        <Link href="/settings"><Button>Claim character</Button></Link>
       </div>
     );
   }

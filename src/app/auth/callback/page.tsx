@@ -83,7 +83,7 @@ function CallbackContent() {
           {state !== 'working' && (
             <div className="flex gap-2">
               <Button onClick={() => router.replace(next)}>Continue</Button>
-              <Button variant="outline" asChild><Link href="/account">Account</Link></Button>
+              <Button variant="outline" asChild><Link href="/settings">Account</Link></Button>
             </div>
           )}
         </CardContent>

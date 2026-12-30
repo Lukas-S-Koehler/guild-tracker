@@ -143,7 +143,7 @@ export function SetupEligibility({ r, goals, showName }: { r: RosterRow; goals: 
       </div>
     );
   }
-  const href = (id: string) => (id === 'gear' ? '/combat' : '/setup');
+  const href = (id: string) => (id === 'gear' ? '/combat' : '/settings#api-key');
   return (
     <div className="rounded-md border border-red-500/50 bg-red-500/10 p-2.5 space-y-2">
       <div className="flex items-center gap-1.5 text-sm font-semibold text-red-400">
@@ -197,7 +197,7 @@ export function EligibilityVerdict({ r, goals, moves = 3 }: { r: RosterRow; goal
       {setup.length > 0 && (
         <div className="text-muted-foreground">
           Set up first: {setup.map((p, i) => (
-            <span key={p.id}>{i ? ' · ' : ''}<Link href={p.id === 'gear' ? '/combat' : '/setup'} className="text-amber-400 hover:underline">{p.label}</Link></span>
+            <span key={p.id}>{i ? ' · ' : ''}<Link href={p.id === 'gear' ? '/combat' : '/settings#api-key'} className="text-amber-400 hover:underline">{p.label}</Link></span>
           ))}
         </div>
       )}
@@ -347,7 +347,7 @@ export function MinimumChecklist({
         <CheckRow
           state={petsOk ? 'done' : 'todo'}
           title="Pets visible"
-          need={petsOk ? 'Your pets can be read from the game.' : 'Unhide pets in the game settings, or add your API key in /setup. Measured on the last known list meanwhile.'}
+          need={petsOk ? 'Your pets can be read from the game.' : 'Unhide pets in the game settings, or add your API key in /settings. Measured on the last known list meanwhile.'}
           open={open === 'pets'}
           onToggle={() => toggle('pets')}
         />

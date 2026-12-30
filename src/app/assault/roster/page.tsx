@@ -423,7 +423,7 @@ function Drawer({
         <div className="p-4 space-y-4">
           {r.pets_hidden && (
             <p className="text-xs text-amber-500">
-              Pets are hidden in game settings, so this shows the last known list. Unhide them, or add your own API key in /setup.
+              Pets are hidden in game settings, so this shows the last known list. Unhide them, or add your own API key in /settings.
             </p>
           )}
 
@@ -704,7 +704,7 @@ function YouStrip({
               else if (below.length) status = <span className="inline-flex items-center gap-1 text-amber-500"><AlertTriangle className="h-3.5 w-3.5" />Below Bronze: {below.map((x) => label(x.id)).join(', ')}</span>;
               else status = <span className="inline-flex items-center gap-1 text-emerald-500"><ShieldCheck className="h-3.5 w-3.5" />Ready</span>;
             }
-            const fixHref = missing.length ? (missing[0].id === 'gear' ? '/combat' : '/setup') : null;
+            const fixHref = missing.length ? (missing[0].id === 'gear' ? '/combat' : '/settings#api-key') : null;
             return (
               <div key={r.member_id} className="flex items-center gap-3 px-2 py-2 flex-wrap cursor-pointer rounded hover:bg-muted/40" onClick={() => onOpen(r)}>
                 <div className="flex items-center gap-2 min-w-[10rem]">

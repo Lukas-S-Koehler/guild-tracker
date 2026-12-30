@@ -289,7 +289,7 @@ export default function CombatClient() {
             <p className="text-sm text-muted-foreground">
               Characters (and their alts) are linked on My characters, then approved by a guild leader, deputy or officer.
             </p>
-            <Link href="/account"><Button>My characters</Button></Link>
+            <Link href="/settings"><Button>My characters</Button></Link>
           </CardContent>
         </Card>
       </div>
@@ -313,7 +313,7 @@ export default function CombatClient() {
               </Button>
             </>
           )}
-          <Link href="/account"><Button size="sm" variant="outline"><UserPlus className="h-3.5 w-3.5 mr-1" />My characters</Button></Link>
+          <Link href="/settings"><Button size="sm" variant="outline"><UserPlus className="h-3.5 w-3.5 mr-1" />My characters</Button></Link>
         </div>
       </div>
 
@@ -323,9 +323,9 @@ export default function CombatClient() {
       {error && <p className="text-sm text-red-500">{error}</p>}
       {notice && (
         <p className="text-sm text-amber-600 dark:text-amber-400">
-          {notice.split(/(https:\/\/\S+?(?=[\s.,]*(?:\s|$))|\/setup)/).map((part, i) =>
-            part === '/setup' || part.startsWith('https://') ? (
-              <a key={i} href={part} target={part === '/setup' ? undefined : '_blank'} rel="noreferrer" className="underline">
+          {notice.split(/(https:\/\/\S+?(?=[\s.,]*(?:\s|$))|\/settings)/).map((part, i) =>
+            part === '/settings' || part.startsWith('https://') ? (
+              <a key={i} href={part === '/settings' ? '/settings#api-key' : part} target={part === '/settings' ? undefined : '_blank'} rel="noreferrer" className="underline">
                 {part}
               </a>
             ) : (

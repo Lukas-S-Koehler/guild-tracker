@@ -36,7 +36,7 @@ export default function ProtectedRoute({ children, requiredRole, requiredGuildLe
     if (isAwaitingAssignment) {
       if (requiredRole !== 'MEMBER' || requiredGuildLeader) {
         setIsRedirecting(true);
-        router.push('/account');
+        router.push('/settings');
       }
       return;
     }
@@ -100,7 +100,7 @@ export default function ProtectedRoute({ children, requiredRole, requiredGuildLe
           <p className="text-muted-foreground">
             Claim your IdleMMO character and a guild admin will approve it. Your guild access follows your characters automatically.
           </p>
-          <a href="/account" className="text-primary hover:underline block">Claim your character →</a>
+          <a href="/settings" className="text-primary hover:underline block">Claim your character →</a>
           <button
             onClick={async () => {
               await signOut();

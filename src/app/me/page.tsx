@@ -154,7 +154,7 @@ export default function MePage() {
         ) : (
           <p>Claim your IdleMMO character to unlock your personal dashboard.</p>
         )}
-        <Link href="/account"><Button>{data.pending ? 'View claim' : 'Claim character'}</Button></Link>
+        <Link href="/settings"><Button>{data.pending ? 'View claim' : 'Claim character'}</Button></Link>
       </div>
     );
   }

@@ -6,9 +6,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Clock, Loader2, MessageSquare, UserCircle, X, Zap } from 'lucide-react';
+import { Clock, Loader2, MessageSquare, Settings, X, Zap } from 'lucide-react';
 import { useAuth, type AccountCharacter } from '@/contexts/AuthContext';
 import DiscordLoginButton from '@/components/DiscordLoginButton';
+import ApiKeyCard from '@/components/settings/ApiKeyCard';
 
 interface Claim {
   id: string;
@@ -36,7 +37,8 @@ const STATUS_STYLE: Record<Claim['status'], string> = {
   rejected: 'bg-red-500/20 text-red-500 border-red-500/50',
 };
 
-export default function AccountPage() {
+/** Personal settings: characters/claims, Discord link, personal IdleMMO API key. */
+export default function SettingsPage() {
   const { user, loading, refreshAccount } = useAuth();
   const hasDiscordLogin = !!user?.identities?.some((i) => i.provider === 'discord');
   const [characters, setCharacters] = useState<AccountCharacter[]>([]);
@@ -112,7 +114,7 @@ export default function AccountPage() {
   if (!user) {
     return (
       <div className="max-w-xl mx-auto py-16 text-center space-y-3">
-        <p>Sign in to claim your character.</p>
+        <p>Sign in to manage your characters and settings.</p>
         <Link href="/login"><Button>Sign in</Button></Link>
       </div>
     );
@@ -125,12 +127,22 @@ export default function AccountPage() {
 
   return (
     <div className="max-w-4xl mx-auto space-y-4">
-      <div className="flex items-center gap-2">
-        <UserCircle className="h-6 w-6 text-primary" />
-        <h1 className="text-2xl font-bold">My characters</h1>
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+        <div>
+          <div className="flex items-center gap-2">
+            <Settings className="h-6 w-6 text-primary" />
+            <h1 className="text-2xl font-bold">Settings</h1>
+          </div>
+          <p className="text-sm text-muted-foreground">Your characters, Discord link and personal API key.</p>
+        </div>
+        <nav className="flex gap-1 text-sm sm:ml-auto">
+          {[['characters', 'Characters'], ['discord', 'Discord'], ['api-key', 'API key']].map(([id, label]) => (
+            <a key={id} href={`#${id}`} className="rounded-md border px-2.5 py-1 text-muted-foreground hover:text-foreground hover:bg-muted">{label}</a>
+          ))}
+        </nav>
       </div>
 
-      <Card>
+      <Card id="characters" className="scroll-mt-20">
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Characters on your account</CardTitle>
           <CardDescription>
@@ -170,32 +182,6 @@ export default function AccountPage() {
           )}
         </CardContent>
       </Card>
-
-      {discord !== undefined && (
-        <div className="flex flex-wrap items-center gap-2 border rounded-lg px-3 py-2 text-sm">
-          <span className="font-medium">Discord</span>
-          {discord ? (
-            <>
-              <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/40">linked{discord.discord_username ? ` · ${discord.discord_username}` : ''}</Badge>
-              <span className="text-xs text-muted-foreground">Your guild roles follow your characters; /me and /away work in Discord.</span>
-              <button onClick={unlinkDiscord} className="ml-auto text-xs text-muted-foreground underline hover:text-red-500">Unlink</button>
-              {!hasDiscordLogin && (
-                <div className="basis-full flex flex-wrap items-center gap-2 pt-1">
-                  <span className="text-xs text-muted-foreground">Sign in with Discord instead of a password:</span>
-                  <div className="w-56"><DiscordLoginButton mode="connect" label="Add Discord login" /></div>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="basis-full space-y-2">
-              <div className="w-64"><DiscordLoginButton mode="connect" /></div>
-              <p className="text-xs text-muted-foreground">
-                Links instantly and lets you sign in with Discord. Or run <code className="text-xs">/claim</code> in the Dream Guilds Discord and press “Link my account”.
-              </p>
-            </div>
-          )}
-        </div>
-      )}
 
       {pending.length > 0 && (
         <Card>
@@ -295,6 +281,38 @@ export default function AccountPage() {
         </CardContent>
       </Card>
       )}
+
+      <Card id="discord" className="scroll-mt-20">
+        <CardHeader className="pb-2"><CardTitle className="text-base">Discord</CardTitle></CardHeader>
+        <CardContent>
+        {discord === undefined ? <Loader2 className="h-4 w-4 animate-spin" /> : (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {discord ? (
+            <>
+              <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/40">linked{discord.discord_username ? ` · ${discord.discord_username}` : ''}</Badge>
+              <span className="text-xs text-muted-foreground">Your guild roles follow your characters; /me and /away work in Discord.</span>
+              <button onClick={unlinkDiscord} className="ml-auto text-xs text-muted-foreground underline hover:text-red-500">Unlink</button>
+              {!hasDiscordLogin && (
+                <div className="basis-full flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-xs text-muted-foreground">Sign in with Discord instead of a password:</span>
+                  <div className="w-56"><DiscordLoginButton mode="connect" label="Add Discord login" /></div>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="basis-full space-y-2">
+              <div className="w-64"><DiscordLoginButton mode="connect" /></div>
+              <p className="text-xs text-muted-foreground">
+                Links instantly and lets you sign in with Discord. Or run <code className="text-xs">/claim</code> in the Dream Guilds Discord and press “Link my account”.
+              </p>
+            </div>
+          )}
+        </div>
+        )}
+        </CardContent>
+      </Card>
+
+      <ApiKeyCard />
     </div>
   );
 }

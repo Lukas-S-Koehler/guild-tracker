@@ -18,7 +18,7 @@ export function ClaimPrompt({ signedIn }: { signedIn: boolean }) {
       </div>
       <div className="flex flex-wrap gap-2">
         {signedIn ? (
-          <Button asChild><Link href="/account"><UserCircle className="h-4 w-4 mr-1" />Claim my character</Link></Button>
+          <Button asChild><Link href="/settings"><UserCircle className="h-4 w-4 mr-1" />Claim my character</Link></Button>
         ) : (
           <>
             <Button asChild><Link href="/signup">Create account</Link></Button>

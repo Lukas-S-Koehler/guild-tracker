@@ -21,6 +21,6 @@ export async function signInWithDiscord(next?: string) {
 }
 
 /** Add Discord login to the signed-in (email) account. */
-export async function connectDiscordLogin(next = '/account') {
+export async function connectDiscordLogin(next = '/settings') {
   return supabase.auth.linkIdentity({ provider: 'discord', options: { redirectTo: callbackUrl(next), scopes: DISCORD_SCOPES } });
 }
