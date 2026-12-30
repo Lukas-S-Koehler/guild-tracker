@@ -1,3 +1,5 @@
+import { estimateMarketPrice, type MarketEstimate, type MarketHistoryDay, type MarketSaleRow } from '@/lib/market-price';
+
 const IDLEMMO_BASE_URL = 'https://api.idle-mmo.com';
 
 export interface ActivityEventCharacter {
@@ -45,7 +47,13 @@ interface SearchItem {
   vendor_price: number;
 }
 
-export interface ItemPrice { price: number; itemId: string | null; source: 'sales' | 'history' | 'vendor' | 'none' }
+export interface ItemPrice {
+  price: number;
+  itemId: string | null;
+  source: 'sales' | 'history' | 'manual' | 'vendor' | 'none';
+  /** How the market price was built (units/days/window); absent for vendor/manual/none. */
+  market?: MarketEstimate;
+}
 
 export interface ItemSearchHit {
   hashed_id: string;
@@ -85,36 +93,9 @@ export interface ItemInspect extends ItemSearchHit {
   } | null;
 }
 
-interface MarketSale {
-  price_per_item: number;
-  quantity: number;
-  tier: number;
-  sold_at: string;
-}
-
-interface HistoryData {
-  date: string;
-  average_price: number;
-  total_sold: number;
-}
-
 interface MarketHistoryResponse {
-  latest_sold?: MarketSale[];
-  history_data?: HistoryData[];
-}
-
-function weightedMedian(samples: Array<{ price: number; weight: number }>): number {
-  if (samples.length === 0) return 0;
-  const sorted = [...samples].sort((a, b) => a.price - b.price);
-  const total = sorted.reduce((s, x) => s + x.weight, 0);
-  if (total <= 0) return sorted[Math.floor(sorted.length / 2)].price;
-  const half = total / 2;
-  let acc = 0;
-  for (const s of sorted) {
-    acc += s.weight;
-    if (acc >= half) return s.price;
-  }
-  return sorted[sorted.length - 1].price;
+  latest_sold?: MarketSaleRow[];
+  history_data?: MarketHistoryDay[];
 }
 
 interface AltCharacterResponse {
@@ -238,7 +219,7 @@ export class IdleMMOApi {
   }
 
   /**
-   * Market price: weighted median of recent sales, else the latest history average, else the vendor price.
+   * Market price (see getItemPriceById), else the vendor price.
    * `source` says which: a vendor fallback can be far below the real value of rare items (e.g. mythic bows).
    * `exact`: only accept an item whose name matches exactly (no fallback to the first search hit).
    */
@@ -267,31 +248,19 @@ export class IdleMMOApi {
     }
   }
 
-  /** Market price by hashed item id (one call; use when the id is known, e.g. from the item catalog). */
+  /**
+   * Market price by hashed item id (one call). Estimate from daily history, see estimateMarketPrice
+   * in src/lib/market-price.ts. Only type=orders is live: type=listings returned no history and
+   * sales from months ago (tested 2026-12-30).
+   */
   async getItemPriceById(hashedId: string, vendorPrice = 0): Promise<ItemPrice> {
     try {
-      const marketUrl = `${IDLEMMO_BASE_URL}/v1/item/${hashedId}/market-history?tier=0&type=orders`;
-      const marketData = await this.fetch<MarketHistoryResponse>(marketUrl);
-
-      let price = vendorPrice;
-      let source: ItemPrice['source'] = vendorPrice > 0 ? 'vendor' : 'none';
-
-      const sales = marketData.latest_sold ?? [];
-
-      if (sales.length > 0) {
-        const samples = sales.map(s => ({
-          price: s.price_per_item,
-          weight: Math.max(1, s.quantity ?? 1),
-        }));
-        price = weightedMedian(samples);
-        source = 'sales';
-      } else if (marketData.history_data && marketData.history_data.length > 0) {
-        const latestData = marketData.history_data[marketData.history_data.length - 1];
-        price = latestData.average_price || vendorPrice;
-        if (latestData.average_price) source = 'history';
+      const data = await this.fetch<MarketHistoryResponse>(`${IDLEMMO_BASE_URL}/v1/item/${hashedId}/market-history?tier=0&type=orders`);
+      const est = estimateMarketPrice(data.history_data, data.latest_sold);
+      if (est.price > 0) {
+        return { price: est.price, itemId: hashedId, source: est.basis === 'sales' ? 'sales' : 'history', market: est };
       }
-
-      return { price, itemId: hashedId, source };
+      return { price: vendorPrice, itemId: hashedId, source: vendorPrice > 0 ? 'vendor' : 'none' };
     } catch (error) {
       console.error(`Error fetching price for item ${hashedId}:`, error);
       return { price: 0, itemId: hashedId, source: 'none' };

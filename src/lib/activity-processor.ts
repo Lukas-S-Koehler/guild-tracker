@@ -1,5 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { IdleMMOApi, ActivityEvent } from './idlemmo-api';
+import { loadCatalogRefs, priceOne } from './price-sync';
+import { loadManualPrices } from './manual-prices';
 import { QUEST_PREFIX, QUEST_UNCOUNTED_PREFIX, countQuestContributions, isQuestContributionEvent, isStockpileQuestEvent } from './contributions';
 
 // Game day ends at 11:50 UTC; events before this belong to the previous calendar day.
@@ -131,24 +133,17 @@ export async function processActivityEvents(
     const uncached = itemList.filter(item => priceMap[item] === undefined);
 
     if (uncached.length > 0 && apiKey) {
+      // Same path as the daily sync: catalog id → market estimate → manual price → vendor ⚠.
       const api = new IdleMMOApi(apiKey);
+      const [catalog, manual] = await Promise.all([loadCatalogRefs(supabase), loadManualPrices(supabase)]);
       for (const itemName of uncached) {
         try {
-          const { price, itemId, source } = await api.getItemPrice(itemName);
+          const { price } = await priceOne(supabase, api, catalog, itemName, null, manual);
           priceMap[itemName] = price ?? 0;
-          if (price > 0) {
-            await supabase.from('market_cache').upsert({
-              item_name: itemName,
-              item_id: itemId,
-              price,
-              price_source: source,
-              cached_at: new Date().toISOString(),
-            }, { onConflict: 'item_name' });
-          }
         } catch {
           priceMap[itemName] = 0;
         }
-        // 3.1s between items: each item = 2 API calls, keeps total under 20 req/min
+        // 3.1s between items: up to 2 API calls each (search + history), keeps total under 20 req/min
         await new Promise(r => setTimeout(r, 3100));
       }
     }
